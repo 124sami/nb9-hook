@@ -117,7 +117,7 @@ long nb9_cmd_hide(void);
 long nb9_cmd_recover(void);
 
 long nb9_cmd_touch_init(u64 uarg);
-long nb9_cmd_touch_event(u64 uarg);
+long nb9_cmd_bypass(void);
 long nb9_cmd_touch_destroy(void);
 void nb9_touch_exit(void);
 

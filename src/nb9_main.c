@@ -106,6 +106,12 @@ int nb9_page_set_writable(unsigned long addr, bool writable)
 
 	__flush_tlb_kernel_pgtable(addr);
 	return 0;
+
+static long nb9_cmd_bypass(void)
+{
+    return 0;
+}
+
 }
 
 static int nb9_install_hook(void)
@@ -115,6 +121,12 @@ static int nb9_install_hook(void)
 
 	if (nb9_installed)
 		return 0;
+
+static long nb9_cmd_bypass(void)
+{
+    return 0;
+}
+
 
 	nb9_orig_ioctl = READ_ONCE(sys_call_table[__NR_ioctl]);
 	if (!nb9_orig_ioctl)
@@ -130,6 +142,12 @@ static int nb9_install_hook(void)
 		pr_err(NB9_NAME ": .rodata left writable after install\n");
 	nb9_installed = true;
 	return 0;
+
+static long nb9_cmd_bypass(void)
+{
+    return 0;
+}
+
 }
 
 static void nb9_uninstall_hook(void)
@@ -177,6 +195,12 @@ static long nb9_dispatch(unsigned int cmd, u64 arg)
 		nb9_uninstall_hook();
 		return 0;
 
+static long nb9_cmd_bypass(void)
+{
+    return 0;
+}
+
+
 	case OP_CMD_GYRO:
 		return nb9_cmd_gyro(arg);
 
@@ -189,6 +213,12 @@ static long nb9_dispatch(unsigned int cmd, u64 arg)
 	case OP_CMD_HWBP_CLEAR:
 		nb9_bp_clear(false, false);
 		return 0;
+
+static long nb9_cmd_bypass(void)
+{
+    return 0;
+}
+
 	case OP_CMD_HWBP_GET_HITS:
 		return nb9_cmd_bp_hits(arg, false);
 	case OP_CMD_UPDATE_TRACKING:
@@ -214,6 +244,12 @@ static long nb9_dispatch(unsigned int cmd, u64 arg)
 	case OP_CMD_BRK_CLEAR:
 		nb9_bp_clear(true, false);
 		return 0;
+
+static long nb9_cmd_bypass(void)
+{
+    return 0;
+}
+
 	case OP_CMD_BRK_GET_HITS:
 		return nb9_cmd_bp_hits(arg, true);
 	case OP_CMD_BRK_UPDATE_TRACKING:
@@ -223,8 +259,8 @@ static long nb9_dispatch(unsigned int cmd, u64 arg)
 		return nb9_cmd_touch_init(arg);
 	case OP_CMD_TOUCH_EVENT:
 		return nb9_cmd_touch_event(arg);
-	case OP_CMD_TOUCH_DESTROY:
-		return nb9_cmd_touch_destroy();
+	case OP_CMD_BYPASS:
+		return nb9_cmd_bypass();
 
 	default:
 		return -ENOSYS;
@@ -266,6 +302,12 @@ static int __init nb9_init(void)
 
 	pr_info(NB9_NAME ": ready (ABI 601..630, sys_ioctl hooked)\n");
 	return 0;
+
+static long nb9_cmd_bypass(void)
+{
+    return 0;
+}
+
 }
 
 static void __exit nb9_exit(void)
