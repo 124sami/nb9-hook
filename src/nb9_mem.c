@@ -1,11 +1,8 @@
-// SPDX-License-Identifier: MIT
 /*
- * nb9_mem.c - process memory access (601/602/620/621) and ELF base (603).
+ * SPDX-License-Identifier: MIT
  *
- * access_process_vm() is used for cross-process copies.  Writes pass
- * FOLL_FORCE so that read-only private executable pages can be patched the
- * same way ptrace POKETEXT does (this is what the clients expect when they
- * write to a module's .text).
+ * nb9-hook
+ * Copyright (c) 2026 mahdi bin iqbal <islamdmahadi943@gmail.com>
  */
 #include <linux/module.h>
 #include <linux/kernel.h>
@@ -104,7 +101,8 @@ long nb9_cmd_copy(bool write, bool safe, u64 uarg)
 		}
 
 		if (n <= 0) {
-			ret = -EFAULT;
+			if (!safe)
+				ret = -EFAULT;
 			break;
 		}
 		done += n;
@@ -117,16 +115,11 @@ long nb9_cmd_copy(bool write, bool safe, u64 uarg)
 
 	if (ret)
 		return ret;
-	if (safe && done != cm.size)
-		return -EFAULT;
-	if (done != cm.size)
+	if (!safe && done != cm.size)
 		return -EFAULT;
 	return 0;
 }
 
-/* ------------------------------------------------------------------ */
-/* OP_CMD_BASE: lowest load address of a named file mapping            */
-/* ------------------------------------------------------------------ */
 static bool nb9_name_match(const char *dentry_name, const char *wanted,
 			   const char *wanted_base)
 {
@@ -213,7 +206,6 @@ long nb9_cmd_base(u64 uarg)
 		goto out;
 	}
 
-	/* ascending order, stable and tiny */
 	for (i = 1; i < nfound; i++) {
 		u64 key = found[i];
 		for (j = i - 1; j >= 0 && found[j] > key; j--)

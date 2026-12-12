@@ -1,25 +1,14 @@
-/* SPDX-License-Identifier: MIT */
 /*
- * nb9_abi.h - kernel side mirror of the userspace "kernel.h" (NB9) ABI.
+ * SPDX-License-Identifier: MIT
  *
- * Every structure in this file must stay byte-for-byte identical to the
- * definition published by the client header.  The client is compiled as
- * aarch64 C++ and validates the sizes with static_assert(); the sizes are
- * repeated at the bottom of this file as BUILD_BUG_ON() checks so a wrong
- * layout can never reach the device.
- *
- * The driver is reached by hooking sys_call_table[__NR_ioctl] and matching
- * the ioctl command number (601..630).  fd 0 is used by the header, but the
- * command match is fd independent, exactly like the vendor module.
+ * nb9-hook
+ * Copyright (c) 2026 mahdi bin iqbal <islamdmahadi943@gmail.com>
  */
 #ifndef NB9_ABI_H
 #define NB9_ABI_H
 
 #include <linux/types.h>
 
-/* ------------------------------------------------------------------ */
-/* ioctl commands                                                      */
-/* ------------------------------------------------------------------ */
 #define OP_CMD_READ                 601
 #define OP_CMD_WRITE                602
 #define OP_CMD_BASE                 603
@@ -68,11 +57,8 @@
 #define NB9_TOUCH_SLOTS 10
 #define NB9_TOUCH_MASK  ((1U << NB9_TOUCH_SLOTS) - 1U)
 
-/* ------------------------------------------------------------------ */
-/* structures - keep in sync with the client kernel.h                  */
-/* ------------------------------------------------------------------ */
 typedef struct _TRACKING_DATA {
-	u8        is_active;      /* C++ bool is 1 byte */
+	u8        is_active;
 	u8        pad0[7];
 	u64       bp_addr;
 	float     x;
@@ -241,9 +227,6 @@ struct touch_event {
 	u16       reserved;
 };
 
-/* ------------------------------------------------------------------ */
-/* layout sanity                                                       */
-/* ------------------------------------------------------------------ */
 #define NB9_ABI_CHECKS()                                                     \
 	BUILD_BUG_ON(sizeof(COPY_MEMORY) != 32);                             \
 	BUILD_BUG_ON(sizeof(MODULE_BASE) != 32);                             \
@@ -262,4 +245,4 @@ struct touch_event {
 	BUILD_BUG_ON(sizeof(struct touch_init) != 8);                        \
 	BUILD_BUG_ON(sizeof(struct touch_event) != 16)
 
-#endif /* NB9_ABI_H */
+#endif

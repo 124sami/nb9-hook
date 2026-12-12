@@ -1,16 +1,8 @@
-// SPDX-License-Identifier: MIT
 /*
- * nb9_gyro.c - 608 gyro/sensor feed.
+ * SPDX-License-Identifier: MIT
  *
- * The vendor module hooks a userspace side sensor path with uprobes.  A
- * clean 4.19 implementation can instead rewrite the value argument of
- * input_event() for the accelerometer/gyro input device: any sensor client
- * (HAL included) then observes the values requested by the cheat app.  A
- * kprobe on input_event() is used because the function is not called through
- * a replaceable pointer.
- *
- * Float arguments are converted to milli-units with integer math; the kernel
- * is not allowed to touch the FP/SIMD registers.
+ * nb9-hook
+ * Copyright (c) 2026 mahdi bin iqbal <islamdmahadi943@gmail.com>
  */
 #include <linux/module.h>
 #include <linux/kernel.h>
@@ -79,7 +71,6 @@ static int nb9_pick_gyro(struct device *dev, void *data)
 	return 0;
 }
 
-/* IEEE-754 binary32 -> milli units, no FP/SIMD in the kernel. */
 static s32 nb9_float_milli(u32 bits)
 {
 	int sign = (bits >> 31) & 1;
@@ -199,11 +190,11 @@ void nb9_gyro_exit(void)
 {
 	bool was_ok = nb9_gyro_kp_ok;
 
-	nb9_gyro_on = false;
-	nb9_gyro_kp_ok = false;
-	nb9_gyro_drop();
+	WRITE_ONCE(nb9_gyro_on, false);
+	WRITE_ONCE(nb9_gyro_kp_ok, false);
 	if (was_ok)
 		unregister_kprobe(&nb9_gyro_kp);
+	nb9_gyro_drop();
 }
 
 long nb9_cmd_gyro(u64 uarg)

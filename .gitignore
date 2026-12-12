@@ -22,6 +22,9 @@ Module.symvers
 __pycache__/
 *.pyc
 
+# Host build / qemu test output
+build/
+
 # Editor / OS noise
 .DS_Store
 *.swp

@@ -1,13 +1,8 @@
-// SPDX-License-Identifier: MIT
 /*
- * nb9_bp.c - hardware breakpoints (609..613), emulated software BRK
- *            breakpoints (622..627) and the inline-hook observation point
- *            (615..619).
+ * SPDX-License-Identifier: MIT
  *
- * All three features are built on perf user breakpoints.  That keeps them
- * independent of text patching and safe on 4.19 where text_poke() is not
- * exported.  The register modification fields of HW_BP_INFO/BRK_BP_INFO are
- * applied in the overflow handler before the target resumes.
+ * nb9-hook
+ * Copyright (c) 2026 mahdi bin iqbal <islamdmahadi943@gmail.com>
  */
 #include <linux/module.h>
 #include <linux/kernel.h>
@@ -108,8 +103,6 @@ void nb9_bp_destroy(struct nb9_bp *bp)
 	if (!bp)
 		return;
 
-	/* Serialize with nb9_bp_clear() and the other ioctl commands.  The
-	 * perf teardown may sleep, which is fine while holding a mutex. */
 	mutex_lock(&nb9_bps_mutex);
 	list_del_init(&bp->node);
 	if (bp->ev) {
@@ -238,9 +231,6 @@ void nb9_bp_apply_info(struct nb9_bp *bp, const HW_BP_INFO *info)
 	spin_unlock_irqrestore(&bp->lock, flags);
 }
 
-/* ------------------------------------------------------------------ */
-/* overflow handler - runs in the debug exception on the target CPU     */
-/* ------------------------------------------------------------------ */
 void nb9_bp_overflow(struct perf_event *ev, struct perf_sample_data *data,
 		     struct pt_regs *regs)
 {
@@ -364,9 +354,6 @@ long nb9_bp_get_hits(bool is_brk, s32 pid, u64 addr, u64 ubuf, s32 out_len,
 	return 0;
 }
 
-/* ------------------------------------------------------------------ */
-/* ioctl command helpers shared by the NB9 and QX front-ends           */
-/* ------------------------------------------------------------------ */
 long nb9_cmd_bp_add(u64 uarg, bool is_brk)
 {
 	HW_BP_INFO info;

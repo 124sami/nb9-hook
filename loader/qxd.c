@@ -1,18 +1,8 @@
-// SPDX-License-Identifier: MIT
 /*
- * qxd.c - tiny freestanding helper for the QX ABI.
+ * SPDX-License-Identifier: MIT
  *
- * The QX client does not know the driver's device name.  It scans
- * /proc/<pid>/exe for "/data/[a-z]{6} (deleted)", reads that process'
- * /proc/<pid>/fd/3 to learn the major/minor pair, mknods the node and then
- * talks to it.  This helper reproduces that contract:
- *
- *   1. the installer copies qxd to /data/<six lowercase letters>,
- *   2. runs it with the real /dev node as argv[1],
- *   3. unlinks the file, keeping the inode alive through the running process,
- *   4. qxd makes the device fd 3 and sleeps forever.
- *
- * Build with the same flags as loader.c.
+ * nb9-hook
+ * Copyright (c) 2026 mahdi bin iqbal <islamdmahadi943@gmail.com>
  */
 #include <stdint.h>
 #include <stddef.h>
@@ -75,8 +65,7 @@ __attribute__((used)) static void qxd_main(unsigned long *sp)
 		sys_exit(2);
 
 	path = argv[1];
-	/* set the device open, then move it to fd 3 exactly like the
-	 * vendor helper does. */
+
 	fd = sc6(SYS_openat, AT_FDCWD, (long)path, O_RDWR, 0, 0, 0);
 	if (fd < 0)
 		sys_exit(1);
@@ -86,7 +75,6 @@ __attribute__((used)) static void qxd_main(unsigned long *sp)
 		sc6(SYS_close, fd, 0, 0, 0, 0, 0);
 	}
 
-	/* Keep fd 3; drop stdio so the parent shell is not held open. */
 	sc6(SYS_close, 0, 0, 0, 0, 0, 0);
 	sc6(SYS_close, 1, 0, 0, 0, 0, 0);
 	sc6(SYS_close, 2, 0, 0, 0, 0, 0);
@@ -100,4 +88,5 @@ __attribute__((naked, noreturn)) void _start(void)
 		"mov x0, sp\n"
 		"bl  qxd_main\n"
 		"brk #0\n");
+	__builtin_unreachable();
 }

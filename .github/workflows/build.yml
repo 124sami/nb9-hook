@@ -66,7 +66,7 @@ jobs:
           set -eux
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu file zip
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu qemu-user file zip
 
       # Same flags as scripts/build-loader.sh; only the kernel tree is missing.
       - name: Rebuild loader and qxd
@@ -83,6 +83,12 @@ jobs:
             exit 1
           fi
           aarch64-linux-gnu-readelf -h build/loader/qxd | grep -E 'Class:|Type:'
+
+      # Loader symbol patching, kallsyms parsing and the module_layout CRC
+      # rewrite are pure userspace logic, so they run under qemu-aarch64
+      # without a kernel tree or a device.
+      - name: Virtual loader test (qemu-aarch64)
+        run: ./scripts/qemu_test.sh
 
       # dist/install-*.sh are self-extracting: a shell header followed by a
       # binary payload, so `sh -n` on the whole file is invalid by design.

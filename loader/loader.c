@@ -1,38 +1,12 @@
-// SPDX-License-Identifier: MIT
 /*
- * loader.c - tiny freestanding aarch64 module loader for the NB9/QX drivers.
+ * SPDX-License-Identifier: MIT
  *
- * Android kernels keep sys_call_table, init_mm and tasklist_lock unexported,
- * so a normally linked .ko cannot be loaded with plain insmod.  This loader
- * reads /proc/kallsyms, rewrites every undefined symbol of the module to an
- * absolute address of the *running* kernel and then calls the init_module
- * syscall.  The kernel therefore never has to resolve those symbols itself
- * (and the MODVERSIONS CRC check is skipped for them, which is exactly what
- * lets the same .ko run on slightly different vendor builds).
- *
- * The program uses raw Linux syscalls only: no libc, no dynamic linker, so it
- * runs as a plain static aarch64 binary on Android and in Termux.
- *
- * Build:
- *   aarch64-linux-gnu-gcc -static -nostdlib -ffreestanding -fno-stack-protector \
- *       -fno-pie -no-pie -Os -s -o loader loader.c
- *
- * Usage:
- *   loader module.ko              load (patches symbols first)
- *   loader -u nb9                 unload module named "nb9"
- *   loader -f -u nb9              force unload
- *   loader -n module.ko           patch + verify only, do not load
- *   loader -v module.ko           verbose symbol patching
- *   loader --fallback symbols.map module.ko
- *                                 use the bundled map if /proc/kallsyms
- *                                 returns zeroed addresses (kptr_restrict=2)
+ * nb9-hook
+ * Copyright (c) 2026 mahdi bin iqbal <islamdmahadi943@gmail.com>
  */
 #include <stdint.h>
 #include <stddef.h>
 
-/* ------------------------------------------------------------------ */
-/* raw syscalls (aarch64)                                              */
-/* ------------------------------------------------------------------ */
 #define SYS_ioctl         29
 #define SYS_openat        56
 #define SYS_close         57
@@ -88,9 +62,6 @@ static void sys_exit(int code)
 		;
 }
 
-/* ------------------------------------------------------------------ */
-/* tiny libc                                                           */
-/* ------------------------------------------------------------------ */
 static unsigned long slen(const char *s)
 {
 	unsigned long n = 0;
@@ -122,7 +93,6 @@ static int smemcmp(const void *a, const void *b, unsigned long n)
 	}
 	return 0;
 }
-
 
 static void *smemset(void *d, int c, unsigned long n)
 {
@@ -173,9 +143,6 @@ static void eputdec(long v)
 		eputc(buf[--n]);
 }
 
-/* ------------------------------------------------------------------ */
-/* static storage (BSS, no file size cost)                             */
-/* ------------------------------------------------------------------ */
 #define MOD_MAX   (32UL * 1024 * 1024)
 #define KSYM_MAX  (32UL * 1024 * 1024)
 #define MAP_MAX   (4UL * 1024 * 1024)
@@ -185,9 +152,6 @@ static char ksymbuf[KSYM_MAX];
 static char mapbuf[MAP_MAX];
 static unsigned long probe_buf[16];
 
-/* ------------------------------------------------------------------ */
-/* ELF64 definitions                                                   */
-/* ------------------------------------------------------------------ */
 #define EI_NIDENT 16
 #define ET_REL    1
 #define EM_AARCH64 183
@@ -196,8 +160,6 @@ static unsigned long probe_buf[16];
 #define SHN_UNDEF  0
 #define SHN_ABS    0xfff1
 
-/* struct modversion_info { unsigned long crc; char name[56]; } on aarch64
- * (MODULE_NAME_LEN is 64 - sizeof(unsigned long)). */
 #define MODVERSIONS_ENTRY_SIZE 64UL
 #define STB_GLOBAL 1
 #define STB_WEAK   2
@@ -242,9 +204,6 @@ struct elf64_sym {
 	uint64_t st_size;
 };
 
-/* ------------------------------------------------------------------ */
-/* options                                                             */
-/* ------------------------------------------------------------------ */
 static int opt_verbose;
 static int opt_dry;
 static int opt_force;
@@ -255,13 +214,9 @@ static const char *opt_sym_path;
 static const char *opt_fallback_path;
 static const char *opt_out;
 
-/* module_layout CRC of the running kernel, taken from the fallback map. */
 static unsigned long modcrc;
 static int modcrc_set;
 
-/* ------------------------------------------------------------------ */
-/* kallsyms lookup                                                     */
-/* ------------------------------------------------------------------ */
 static unsigned long ksym_len;
 
 static int load_kallsyms(const char *path)
@@ -314,11 +269,6 @@ static unsigned long parse_hex(const char **pp)
 	return v;
 }
 
-/*
- * Return the address of an exact symbol name.  /proc/kallsyms has the
- * format "ffffffff... T name\n".  Names may be followed by a module
- * designator (" [foo]") which we ignore.
- */
 static unsigned long ksym_lookup_buf(const char *buf, unsigned long len,
 				     const char *name)
 {
@@ -334,13 +284,12 @@ static unsigned long ksym_lookup_buf(const char *buf, unsigned long len,
 		while (q < end && *q != '\n')
 			q++;
 
-		/* skip leading spaces */
 		while (*line == ' ')
 			line++;
 		addr = parse_hex(&line);
 		if (*line == ' ')
 			line++;
-		/* type char + space */
+
 		if (*line && line[1] == ' ')
 			line += 2;
 		else if (*line == ' ')
@@ -359,12 +308,6 @@ static unsigned long ksym_lookup_buf(const char *buf, unsigned long len,
 
 static unsigned long map_len;
 
-/*
- * Prefer the live kernel (kallsyms or an explicit System.map), then fall back
- * to the small kernel-build-specific map that the installer may provide.  The
- * fallback is what makes the driver loadable when kptr_restrict=2 zeroes every
- * address in /proc/kallsyms.
- */
 static unsigned long ksym_lookup(const char *name)
 {
 	unsigned long addr = ksym_lookup_buf(ksymbuf, ksym_len, name);
@@ -374,10 +317,6 @@ static unsigned long ksym_lookup(const char *name)
 	return addr;
 }
 
-/*
- * The fallback map starts with "!" directives generated by mkmap.py.  The
- * only one we need is the module_layout CRC of the kernel the map came from.
- */
 static void parse_map_directives(const char *buf, unsigned long len)
 {
 	const char *p = buf;
@@ -428,26 +367,12 @@ static void parse_map_directives(const char *buf, unsigned long len)
 	}
 }
 
-/* ------------------------------------------------------------------ */
-/* module patching                                                     */
-/* ------------------------------------------------------------------ */
 struct patch_stats {
 	unsigned long total;
 	unsigned long patched;
 	unsigned long missing;
 };
 
-/*
- * CONFIG_MODVERSIONS makes the kernel verify the __versions entry of
- * "module_layout" against its own CRC.  That CRC is a property of the exact
- * kernel build (struct module layout), so a .ko linked against one variant
- * tree fails with -ENOEXEC on another even though every real symbol CRC is
- * irrelevant here (those symbols are resolved through kallsyms and marked
- * SHN_ABS, so they are never checked).  The fallback map carries the correct
- * CRC; use it when present.  Without it, rename the entry: the kernel then
- * accepts the module (warning once) instead of failing.  The section itself
- * must stay, otherwise versindex == 0 would require CONFIG_MODULE_FORCE_LOAD.
- */
 static unsigned long patch_module_versions(unsigned char *img,
 					   unsigned long len,
 					   const struct elf64_ehdr *eh,
@@ -485,7 +410,6 @@ static unsigned long patch_module_versions(unsigned char *img,
 			unsigned long v = modcrc;
 			int k;
 
-			/* struct modversion_info.crc is an unsigned long. */
 			for (k = 0; k < 8; k++)
 				name[k - 8] = (char)(v >> (k * 8));
 		} else {
@@ -513,7 +437,7 @@ static int patch_module(unsigned char *img, unsigned long len,
 	if (eh->e_ident[0] != 0x7f || eh->e_ident[1] != 'E' ||
 	    eh->e_ident[2] != 'L' || eh->e_ident[3] != 'F')
 		return -2;
-	if (eh->e_ident[4] != 2)	/* ELFCLASS64 */
+	if (eh->e_ident[4] != 2)
 		return -2;
 	if (eh->e_type != ET_REL || eh->e_machine != EM_AARCH64)
 		return -2;
@@ -570,8 +494,6 @@ static int patch_module(unsigned char *img, unsigned long len,
 		bind = sym[i].st_info >> 4;
 		st->total++;
 
-		/* never touch weak symbols: the kernel may legitimately
-		 * leave them at zero. */
 		if (bind == STB_WEAK)
 			continue;
 
@@ -603,9 +525,6 @@ static int patch_module(unsigned char *img, unsigned long len,
 	return 0;
 }
 
-/* ------------------------------------------------------------------ */
-/* file helpers                                                        */
-/* ------------------------------------------------------------------ */
 static long read_file(const char *path, unsigned char *buf, unsigned long max){
 	long fd, n;
 	unsigned long off = 0;
@@ -653,9 +572,6 @@ static long write_file(const char *path, const unsigned char *buf,
 	return (long)off;
 }
 
-/* ------------------------------------------------------------------ */
-/* entry                                                               */
-/* ------------------------------------------------------------------ */
 __attribute__((used)) static void loader_main(unsigned long *sp)
 {
 	int argc, i;
@@ -699,10 +615,7 @@ __attribute__((used)) static void loader_main(unsigned long *sp)
 	}
 
 	if (opt_probe) {
-		/* The RT/NB9 driver answers HOOK_STATUS on any fd.  A built-in
-		 * copy (or an already loaded one) makes this succeed even when
-		 * no module file is available.  Open /dev/null so a closed
-		 * stdin cannot turn a real driver into a false negative. */
+
 		long fd = sys_open("/dev/null", O_RDONLY);
 
 		if (fd < 0)
@@ -716,8 +629,7 @@ __attribute__((used)) static void loader_main(unsigned long *sp)
 	}
 
 	if (opt_unload) {
-		/* O_NONBLOCK (0x800) so a busy module returns EBUSY instead of
-		 * blocking rmmod forever; O_TRUNC (0x200) only with -f. */
+
 		ret = sc6(SYS_delete_module, (long)opt_unload,
 			  0x800 | (opt_force ? 0x200 : 0), 0, 0, 0, 0);
 		if (ret < 0) {
@@ -823,12 +735,6 @@ __attribute__((used)) static void loader_main(unsigned long *sp)
 			sys_exit(0);
 		}
 
-		/* An unresolved import would be looked up by the kernel at
-		 * load time.  That works for exported symbols, but the ones
-		 * this loader exists for (sys_call_table, init_mm,
-		 * tasklist_lock) are not exported, so a partial patch only
-		 * produces a confusing init_module failure.  Refuse unless
-		 * the user explicitly forces it. */
 		if (st.missing && !opt_force) {
 			eputs("loader: refusing to load with unresolved symbols"
 			      " (use -f to try anyway)\n");
@@ -878,15 +784,11 @@ __attribute__((used)) static void loader_main(unsigned long *sp)
 	sys_exit(0);
 }
 
-/*
- * The C entry point must capture the original stack pointer before the
- * compiler emits its prologue, otherwise sp[0] is a saved register instead
- * of argc.  A naked stub is the portable way to do that.
- */
 __attribute__((naked, noreturn)) void _start(void)
 {
 	asm volatile(
 		"mov x0, sp\n"
 		"bl  loader_main\n"
 		"brk #0\n");
+	__builtin_unreachable();
 }

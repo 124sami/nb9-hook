@@ -1,14 +1,8 @@
-// SPDX-License-Identifier: MIT
 /*
- * nb9_proc.c - 605/607 hide and recover the calling process.
+ * SPDX-License-Identifier: MIT
  *
- * The vendor module hides a process by unlinking its group leader from the
- * global init_task.tasks list: /proc and pidof walk that list, so the task
- * disappears from process listings while it keeps running (the scheduler
- * does not use init_task.tasks).  We do the same, but also install a kprobe
- * on do_exit() so a hidden process that is killed is re-linked before the
- * normal exit path touches ->tasks.  Without that guard a killed hidden
- * process would take the kernel down.
+ * nb9-hook
+ * Copyright (c) 2026 mahdi bin iqbal <islamdmahadi943@gmail.com>
  */
 #include <linux/module.h>
 #include <linux/kernel.h>
@@ -52,11 +46,6 @@ long nb9_cmd_hide(void)
 	s32 pid = current->tgid;
 	unsigned long flags;
 
-	/*
-	 * Without the do_exit guard, a hidden task that exits would hit the
-	 * normal ->tasks teardown with a node we already unlinked.  Refuse
-	 * to hide rather than risk corrupting the task list.
-	 */
 	if (!nb9_exit_kp_ok)
 		return -EOPNOTSUPP;
 
@@ -73,7 +62,6 @@ long nb9_cmd_hide(void)
 		return -ENOSPC;
 	}
 
-	/* list_del_rcu keeps ->next valid for readers that already saw us. */
 	if (!list_empty(&leader->tasks))
 		list_del_rcu(&leader->tasks);
 
@@ -95,7 +83,7 @@ long nb9_cmd_recover(void)
 		write_unlock_irqrestore(&tasklist_lock, flags);
 		return 0;
 	}
-	/* list_del_rcu() poisoned ->prev, just overwrite both links. */
+
 	list_add_tail_rcu(&current->group_leader->tasks, &init_task.tasks);
 	nb9_hidden_remove_locked(slot);
 	write_unlock_irqrestore(&tasklist_lock, flags);
@@ -104,7 +92,6 @@ long nb9_cmd_recover(void)
 	return 0;
 }
 
-/* Re-link a hidden task right before the exit path walks ->tasks. */
 static int nb9_exit_pre(struct kprobe *p, struct pt_regs *regs)
 {
 	struct task_struct *leader = current->group_leader;
@@ -147,17 +134,6 @@ void nb9_proc_exit(void)
 	unsigned long flags;
 	int i;
 
-	/*
-	 * Re-link every still-hidden leader *before* removing the do_exit
-	 * guard.  If we unregistered the kprobe first, a hidden process that
-	 * began exiting in that window would reach the normal list_del() with
-	 * a node we had already unlinked and corrupt the task list.
-	 *
-	 * tasklist_lock also protects the pid hash against release_task(), so
-	 * find_task_by_vpid() cannot return a task that is being freed.  A pid
-	 * that is still in hid_pids[] is guaranteed to be unlinked (both
-	 * recover and the kprobe remove it from the array under this lock).
-	 */
 	write_lock_irqsave(&tasklist_lock, flags);
 	for (i = 0; i < hid_n; i++) {
 		struct task_struct *task = find_task_by_vpid(hid_pids[i]);

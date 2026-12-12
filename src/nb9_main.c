@@ -1,12 +1,8 @@
-// SPDX-License-Identifier: MIT
 /*
- * nb9_main.c - module entry, sys_call_table hook and ioctl dispatcher.
+ * SPDX-License-Identifier: MIT
  *
- * The clients talk to the driver with ioctl(0, 601..630, arg).  We replace
- * sys_call_table[__NR_ioctl] with our wrapper and hand every other command
- * to the original __arm64_sys_ioctl.  Replacing the table entry (a data
- * pointer) is much safer than patching kernel text; the .rodata page is made
- * writable for the single store and restored immediately afterwards.
+ * nb9-hook
+ * Copyright (c) 2026 mahdi bin iqbal <islamdmahadi943@gmail.com>
  */
 #include <linux/module.h>
 #include <linux/kernel.h>
@@ -36,15 +32,6 @@ static atomic_t nb9_active = ATOMIC_INIT(0);
 extern long nb9_entry(const struct pt_regs *regs);
 long nb9_dispatch_regs(const struct pt_regs *regs);
 
-/* ------------------------------------------------------------------ */
-/* .rodata PTE flip for the single sys_call_table slot                 */
-/* ------------------------------------------------------------------ */
-/*
- * We only ever touch sys_call_table[__NR_ioctl], so remembering the exact
- * original entry is simpler (and safer) than trying to reconstruct the old
- * protection on the way out: some kernels leave .data..ro_after_init
- * writable, and blindly wrprotecting it would be wrong.
- */
 static u64 nb9_saved_entry;
 static bool nb9_saved_is_pmd;
 static unsigned long nb9_saved_addr;
@@ -162,9 +149,6 @@ static void nb9_uninstall_hook(void)
 	nb9_installed = false;
 }
 
-/* ------------------------------------------------------------------ */
-/* dispatcher                                                          */
-/* ------------------------------------------------------------------ */
 static long nb9_dispatch(unsigned int cmd, u64 arg)
 {
 	switch (cmd) {
@@ -208,8 +192,7 @@ static long nb9_dispatch(unsigned int cmd, u64 arg)
 	case OP_CMD_HWBP_GET_HITS:
 		return nb9_cmd_bp_hits(arg, false);
 	case OP_CMD_UPDATE_TRACKING:
-		nb9_tracking_set(arg);
-		return 0;
+		return nb9_tracking_set(arg);
 
 	case OP_CMD_HOOK_ATTACH:
 		return nb9_cmd_hook_attach(arg);
@@ -234,8 +217,7 @@ static long nb9_dispatch(unsigned int cmd, u64 arg)
 	case OP_CMD_BRK_GET_HITS:
 		return nb9_cmd_bp_hits(arg, true);
 	case OP_CMD_BRK_UPDATE_TRACKING:
-		nb9_tracking_set(arg);
-		return 0;
+		return nb9_tracking_set(arg);
 
 	case OP_CMD_TOUCH_INIT:
 		return nb9_cmd_touch_init(arg);
@@ -254,12 +236,6 @@ long nb9_dispatch_regs(const struct pt_regs *regs)
 	unsigned int cmd = (unsigned int)regs->regs[1];
 	long ret;
 
-	/* Reached only for 601..630 (see nb9_entry.S).  One command at a
-	 * time: the handlers sleep (copy_from_user, access_process_vm) and
-	 * the hook/hide/breakpoint state is not designed for concurrent
-	 * mutation.  The handler runs in process context, so a mutex is
-	 * allowed here.  nb9_exit() waits for this counter before freeing
-	 * the module. */
 	atomic_inc(&nb9_active);
 	mutex_lock(&nb9_cmd_mutex);
 	ret = nb9_dispatch(cmd, regs->regs[2]);
@@ -268,16 +244,12 @@ long nb9_dispatch_regs(const struct pt_regs *regs)
 	return ret;
 }
 
-/* ------------------------------------------------------------------ */
-/* module entry                                                        */
-/* ------------------------------------------------------------------ */
 static int __init nb9_init(void)
 {
 	int ret;
 
 	NB9_ABI_CHECKS();
 
-	/* nb9_entry.S compares against these literals. */
 	BUILD_BUG_ON(OP_CMD_READ != 601);
 	BUILD_BUG_ON(OP_CMD_TOUCH_DESTROY != 630);
 
@@ -301,22 +273,9 @@ static void __exit nb9_exit(void)
 	unsigned long deadline = jiffies + msecs_to_jiffies(30000);
 	bool warned = false;
 
-	/* Stop new calls from entering our text first.  A task that loaded
-	 * the table entry just before the restore is not yet counted, so the
-	 * wait has to cover that window too: the counter is re-checked in a
-	 * loop after the restore, not just once.  Every handler is bounded
-	 * (copy_from_user / access_process_vm / perf), so a long wait is
-	 * only reached if the process is already wedged; we still cap it so
-	 * rmmod can never hang forever.  Use a wall-clock deadline: a
-	 * fixed iteration count with msleep(1) stretches to minutes on
-	 * loaded devices because msleep() rounds up to a timer tick. */
 	nb9_uninstall_hook();
 	synchronize_sched();
 
-	/* A task may have fetched the old table entry just before the
-	 * restore and not yet reached nb9_dispatch_regs().  Give it a short
-	 * grace window so nb9_active reflects it before the wait loop below
-	 * decides there is nothing in flight. */
 	msleep(100);
 
 	while (atomic_read(&nb9_active) && time_before(jiffies, deadline)) {
@@ -345,6 +304,6 @@ module_init(nb9_init);
 module_exit(nb9_exit);
 
 MODULE_LICENSE("Dual MIT/GPL");
-MODULE_AUTHOR("nb9-hook contributors");
+MODULE_AUTHOR("mahdi bin iqbal <islamdmahadi943@gmail.com>");
 MODULE_DESCRIPTION("NB9 601..630 ioctl ABI for Linux 4.19 arm64 (educational)");
 MODULE_VERSION("1.0.0");

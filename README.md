@@ -190,6 +190,7 @@ python3 scripts/package.py    # dist/install-rt.sh / install-qx.sh / uninstall
 python3 scripts/mkmodulezip.py# dist/nb9-{rt,qx}-module.zip
 python3 scripts/mkdownload.py # download/ (in-repo GitHub download copies)
 python3 scripts/verify_dist.py # payload/map/checksum self-check (no device needed)
+./scripts/qemu_test.sh         # cross-build helpers + run them under qemu-aarch64
 ```
 
 The fallback maps are regenerated from

@@ -1,20 +1,8 @@
-// SPDX-License-Identifier: MIT
 /*
- * qx_main.c - "QX" (Aloha Qx9-10) compatible character device driver.
+ * SPDX-License-Identifier: MIT
  *
- * This is the second ABI family found in the vendor drops: instead of
- * hooking sys_call_table[__NR_ioctl], the driver registers a char device and
- * the client opens /dev/<random> and sends the command numbers 0x800..0x812.
- *
- * The rest of the engine (hardware breakpoints, memory access, hide/recover,
- * gyro and tracking) is shared with the NB9 module; the wire structures are
- * byte-for-byte identical, only MODULE_BASE is smaller (24 vs 32 bytes) and
- * the command numbering differs.
- *
- * The installer starts a small helper process whose argv[0] lives at
- * /data/<6 lowercase letters> and which keeps the driver open as fd 3.  That
- * is exactly what the QX client discovers: it reads /proc/<pid>/fd/3 to get
- * major/minor, mknods the node and talks to this driver.
+ * nb9-hook
+ * Copyright (c) 2026 mahdi bin iqbal <islamdmahadi943@gmail.com>
  */
 #include <linux/module.h>
 #include <linux/kernel.h>
@@ -35,9 +23,6 @@
 
 #include "nb9.h"
 
-/* ------------------------------------------------------------------ */
-/* QX command numbers                                                  */
-/* ------------------------------------------------------------------ */
 #define QX_INIT_KEY        0x800
 #define QX_READ_MEM        0x801
 #define QX_WRITE_MEM       0x802
@@ -52,7 +37,6 @@
 #define QX_HWBP_DISABLE    0x811
 #define QX_UPDATE_TRACKING 0x812
 
-/* QX MODULE_BASE is naturally aligned: 4 + 4 pad + 8 + 8 = 24 bytes. */
 struct qx_module_base {
 	s32 pid;
 	s32 pad;
@@ -65,9 +49,6 @@ static bool qx_key_seen;
 static atomic_t qx_active = ATOMIC_INIT(0);
 static bool qx_dying;
 
-/* ------------------------------------------------------------------ */
-/* OP_MODULE_BASE (24-byte variant)                                    */
-/* ------------------------------------------------------------------ */
 long qx_cmd_base(u64 uarg)
 {
 	struct qx_module_base mb;
@@ -142,15 +123,11 @@ long qx_cmd_base(u64 uarg)
 	return 0;
 }
 
-/* ------------------------------------------------------------------ */
-/* ioctl                                                               */
-/* ------------------------------------------------------------------ */
 static long qx_do_ioctl(unsigned int cmd, unsigned long arg)
 {
 	switch (cmd) {
 	case QX_INIT_KEY:
-		/* The client sends a NUL-terminated key in a 0x100 buffer.
-		 * We accept any key; APatch/SELinux is the real gate. */
+
 		qx_key_seen = true;
 		return 0;
 
@@ -180,8 +157,7 @@ static long qx_do_ioctl(unsigned int cmd, unsigned long arg)
 	case QX_HWBP_GET_HITS:
 		return nb9_cmd_bp_hits(arg, false);
 	case QX_UPDATE_TRACKING:
-		nb9_tracking_set(arg);
-		return 0;
+		return nb9_tracking_set(arg);
 
 	default:
 		return -ENOTTY;
@@ -213,9 +189,6 @@ static const struct file_operations qx_fops = {
 #endif
 };
 
-/* ------------------------------------------------------------------ */
-/* module entry                                                        */
-/* ------------------------------------------------------------------ */
 static int __init qx_init(void)
 {
 	int ret;
@@ -240,8 +213,6 @@ static void __exit qx_exit(void)
 {
 	unsigned long deadline = jiffies + msecs_to_jiffies(30000);
 
-	/* Stop new ioctls (including ones on already-open fds), then drop
-	 * the device before freeing any shared state. */
 	WRITE_ONCE(qx_dying, true);
 	if (qx_major >= 0)
 		unregister_chrdev(qx_major, "qx");
@@ -266,6 +237,6 @@ module_init(qx_init);
 module_exit(qx_exit);
 
 MODULE_LICENSE("Dual MIT/GPL");
-MODULE_AUTHOR("nb9-hook contributors");
+MODULE_AUTHOR("mahdi bin iqbal <islamdmahadi943@gmail.com>");
 MODULE_DESCRIPTION("QX 0x800..0x812 char-device ABI for Linux 4.19 arm64");
 MODULE_VERSION("1.0.0");

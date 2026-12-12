@@ -1,13 +1,8 @@
-// SPDX-License-Identifier: MIT
 /*
- * nb9_hook.c - 615..619 inline/PTE hook observation point.
+ * SPDX-License-Identifier: MIT
  *
- * On 4.19 the safe implementation of the NB9 "PTE hook" is an execute
- * hardware breakpoint on the requested user address.  The overflow handler
- * captures the full register file and applies the HOOK_SET_ROT register
- * recipe (command 4).  Command 2 means capture-only, command 3 is accepted
- * as a kernel-copy request and recorded; command 4 writes the stack_rot
- * triples (reg, value, width) into the task's registers.
+ * nb9-hook
+ * Copyright (c) 2026 mahdi bin iqbal <islamdmahadi943@gmail.com>
  */
 #include <linux/module.h>
 #include <linux/kernel.h>

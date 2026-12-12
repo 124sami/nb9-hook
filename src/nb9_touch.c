@@ -1,12 +1,8 @@
-// SPDX-License-Identifier: MIT
 /*
- * nb9_touch.c - 628/629/630 multi-touch injection.
+ * SPDX-License-Identifier: MIT
  *
- * The first (or best matching) multitouch input device is kept after
- * TOUCH_INIT and events are injected with input_event(): ABS_MT_SLOT,
- * ABS_MT_TRACKING_ID, ABS_MT_POSITION_X/Y and a single SYN_REPORT per
- * command.  Coordinates are scaled from the client's max_x/max_y to the
- * device absmax so the same client works on different panels.
+ * nb9-hook
+ * Copyright (c) 2026 mahdi bin iqbal <islamdmahadi943@gmail.com>
  */
 #include <linux/module.h>
 #include <linux/kernel.h>
@@ -22,6 +18,7 @@
 static struct input_dev *nb9_touch_dev;
 static s32 nb9_touch_max_x;
 static s32 nb9_touch_max_y;
+static DEFINE_MUTEX(nb9_touch_lock);
 
 static bool nb9_is_touch_name(const char *name)
 {
@@ -101,15 +98,17 @@ long nb9_cmd_touch_init(u64 uarg)
 	if (copy_from_user(&ti, (void __user *)uarg, sizeof(ti)))
 		return -EFAULT;
 
+	mutex_lock(&nb9_touch_lock);
 	nb9_touch_drop();
-
 	class_for_each_device(&input_class, NULL, &pick, nb9_pick_touch);
-	if (!pick.best)
+	if (!pick.best) {
+		mutex_unlock(&nb9_touch_lock);
 		return -ENODEV;
-
+	}
 	nb9_touch_dev = pick.best;
 	nb9_touch_max_x = ti.max_x;
 	nb9_touch_max_y = ti.max_y;
+	mutex_unlock(&nb9_touch_lock);
 	return 0;
 }
 
@@ -131,9 +130,12 @@ long nb9_cmd_touch_event(u64 uarg)
 	if (!ev.slot_mask || (ev.slot_mask & ~NB9_TOUCH_MASK))
 		return -EINVAL;
 
+	mutex_lock(&nb9_touch_lock);
 	dev = nb9_touch_dev;
-	if (!dev)
+	if (!dev) {
+		mutex_unlock(&nb9_touch_lock);
 		return -ENODEV;
+	}
 
 	dev_max_x = dev->absinfo[ABS_MT_POSITION_X].maximum;
 	dev_max_y = dev->absinfo[ABS_MT_POSITION_Y].maximum;
@@ -151,8 +153,7 @@ long nb9_cmd_touch_event(u64 uarg)
 		}
 
 		if (ev.command == TOUCH_DOWN)
-			input_event(dev, EV_ABS, ABS_MT_TRACKING_ID,
-				    slot + 1);
+			input_event(dev, EV_ABS, ABS_MT_TRACKING_ID, slot + 1);
 		input_event(dev, EV_ABS, ABS_MT_POSITION_X, x);
 		input_event(dev, EV_ABS, ABS_MT_POSITION_Y, y);
 		if (test_bit(ABS_MT_PRESSURE, dev->absbit))
@@ -163,16 +164,21 @@ long nb9_cmd_touch_event(u64 uarg)
 	}
 
 	input_event(dev, EV_SYN, SYN_REPORT, 0);
+	mutex_unlock(&nb9_touch_lock);
 	return 0;
 }
 
 long nb9_cmd_touch_destroy(void)
 {
+	mutex_lock(&nb9_touch_lock);
 	nb9_touch_drop();
+	mutex_unlock(&nb9_touch_lock);
 	return 0;
 }
 
 void nb9_touch_exit(void)
 {
+	mutex_lock(&nb9_touch_lock);
 	nb9_touch_drop();
+	mutex_unlock(&nb9_touch_lock);
 }
