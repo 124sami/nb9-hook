@@ -61,7 +61,7 @@ def main():
     build(
         os.path.join(DIST, "nb9-rt-module.zip"),
         "nb9-rt",
-        "NB9 RT driver (601..630)",
+        "NB9 RT driver (601..631)",
         "Clean-room RT/NB9 ioctl driver for 4.19.325 earth. "
         "Loads nb9.ko through a kallsyms-aware loader; safe unload and "
         "bootloop guard included.",

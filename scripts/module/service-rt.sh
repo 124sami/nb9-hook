@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # SPDX-License-Identifier: MIT
-# APatch / KernelSU / Magisk service script for the RT (NB9 601..630) driver.
+# APatch / KernelSU / Magisk service script for the RT (NB9 601..631) driver.
 MODDIR=${MODDIR:-${0%/*}}
 PAY="$MODDIR/payload"
 STATE=/data/local/tmp/.nb9-rt

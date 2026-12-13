@@ -1,11 +1,11 @@
 #!/system/bin/sh
 # SPDX-License-Identifier: MIT
-# Self-extracting installer for the RT / NB9 driver (ioctl 601..630).
+# Self-extracting installer for the RT / NB9 driver (ioctl 601..631).
 # Run as root:  sh install-rt.sh
 set -e
 
 MOD=nb9
-KIND="RT / NB9 601..630"
+KIND="RT / NB9 601..631"
 DIR=/data/local/tmp/nb9
 PAYLOAD_OFFSET=@OFF@
 LOADER_LEN=@LL@

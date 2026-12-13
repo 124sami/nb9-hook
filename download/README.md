@@ -10,7 +10,7 @@ https://github.com/mahadihasan9/nb9-hook/raw/main/download/<file>
 
 | File | What it is |
 |---|---|
-| `install-rt.sh` | **start here** — RT/NB9 (ioctl `601..630`) installer, self-extracting |
+| `install-rt.sh` | **start here** — RT/NB9 (ioctl `601..631`) installer, self-extracting |
 | `install-qx.sh` | **start here** — QX (char device, `0x800..0x812`) installer + helper |
 | `nb9-rt-module.zip` | APatch / KernelSU / Magisk module for RT (auto-load, bootloop-guarded) |
 | `nb9-qx-module.zip` | same for QX |

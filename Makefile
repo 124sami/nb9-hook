@@ -7,12 +7,12 @@
 #        CROSS_COMPILE=aarch64-linux-gnu- modules
 #
 # scripts/build.sh does this inside the toolchain container and produces
-# both nb9.ko (RT/NB9 601..630) and qx.ko (QX 0x800..0x812).
+# both nb9.ko (RT/NB9 601..631) and qx.ko (QX 0x800..0x812).
 
 obj-m += nb9.o
 obj-m += qx.o
 
-# RT / NB9 ABI (Telegram kernel.h): ioctl 601..630 through sys_ioctl.
+# RT / NB9 ABI (Telegram kernel.h): ioctl 601..631 through sys_ioctl.
 nb9-objs := \
 	src/nb9_main.o \
 	src/nb9_entry.o \

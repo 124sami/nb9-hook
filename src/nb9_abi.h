@@ -39,7 +39,7 @@
 #define OP_CMD_TOUCH_INIT           628
 #define OP_CMD_TOUCH_EVENT          629
 #define OP_CMD_TOUCH_DESTROY        630
-#define OP_CMD_BYPASS 631
+#define OP_CMD_BYPASS             631
 
 #define MAX_MODIFY_REGS     10
 #define BRK_MAX_HIT_RECORDS 16

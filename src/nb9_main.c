@@ -106,12 +106,11 @@ int nb9_page_set_writable(unsigned long addr, bool writable)
 
 	__flush_tlb_kernel_pgtable(addr);
 	return 0;
-
-static long nb9_cmd_bypass(void)
-{
-    return 0;
 }
 
+long nb9_cmd_bypass(void)
+{
+	return 0;
 }
 
 static int nb9_install_hook(void)
@@ -121,12 +120,6 @@ static int nb9_install_hook(void)
 
 	if (nb9_installed)
 		return 0;
-
-static long nb9_cmd_bypass(void)
-{
-    return 0;
-}
-
 
 	nb9_orig_ioctl = READ_ONCE(sys_call_table[__NR_ioctl]);
 	if (!nb9_orig_ioctl)
@@ -142,12 +135,6 @@ static long nb9_cmd_bypass(void)
 		pr_err(NB9_NAME ": .rodata left writable after install\n");
 	nb9_installed = true;
 	return 0;
-
-static long nb9_cmd_bypass(void)
-{
-    return 0;
-}
-
 }
 
 static void nb9_uninstall_hook(void)
@@ -195,12 +182,6 @@ static long nb9_dispatch(unsigned int cmd, u64 arg)
 		nb9_uninstall_hook();
 		return 0;
 
-static long nb9_cmd_bypass(void)
-{
-    return 0;
-}
-
-
 	case OP_CMD_GYRO:
 		return nb9_cmd_gyro(arg);
 
@@ -213,11 +194,6 @@ static long nb9_cmd_bypass(void)
 	case OP_CMD_HWBP_CLEAR:
 		nb9_bp_clear(false, false);
 		return 0;
-
-static long nb9_cmd_bypass(void)
-{
-    return 0;
-}
 
 	case OP_CMD_HWBP_GET_HITS:
 		return nb9_cmd_bp_hits(arg, false);
@@ -245,11 +221,6 @@ static long nb9_cmd_bypass(void)
 		nb9_bp_clear(true, false);
 		return 0;
 
-static long nb9_cmd_bypass(void)
-{
-    return 0;
-}
-
 	case OP_CMD_BRK_GET_HITS:
 		return nb9_cmd_bp_hits(arg, true);
 	case OP_CMD_BRK_UPDATE_TRACKING:
@@ -259,6 +230,8 @@ static long nb9_cmd_bypass(void)
 		return nb9_cmd_touch_init(arg);
 	case OP_CMD_TOUCH_EVENT:
 		return nb9_cmd_touch_event(arg);
+	case OP_CMD_TOUCH_DESTROY:
+		return nb9_cmd_touch_destroy();
 	case OP_CMD_BYPASS:
 		return nb9_cmd_bypass();
 
@@ -288,6 +261,7 @@ static int __init nb9_init(void)
 
 	BUILD_BUG_ON(OP_CMD_READ != 601);
 	BUILD_BUG_ON(OP_CMD_TOUCH_DESTROY != 630);
+	BUILD_BUG_ON(OP_CMD_BYPASS != 631);
 
 	nb9_proc_init();
 	nb9_gyro_init();
@@ -300,14 +274,8 @@ static int __init nb9_init(void)
 		return ret;
 	}
 
-	pr_info(NB9_NAME ": ready (ABI 601..630, sys_ioctl hooked)\n");
+	pr_info(NB9_NAME ": ready (ABI 601..631, sys_ioctl hooked)\n");
 	return 0;
-
-static long nb9_cmd_bypass(void)
-{
-    return 0;
-}
-
 }
 
 static void __exit nb9_exit(void)
@@ -347,5 +315,5 @@ module_exit(nb9_exit);
 
 MODULE_LICENSE("Dual MIT/GPL");
 MODULE_AUTHOR("mahdi bin iqbal <islamdmahadi943@gmail.com>");
-MODULE_DESCRIPTION("NB9 601..630 ioctl ABI for Linux 4.19 arm64 (educational)");
+MODULE_DESCRIPTION("NB9 601..631 ioctl ABI for Linux 4.19 arm64 (educational)");
 MODULE_VERSION("1.0.0");

@@ -33,7 +33,7 @@ must relocate, and it does not patch kernel text at all.
   `.data..ro_after_init` and image `.rodata` sections both end up exactly as
   the kernel link created them.
 - `WRITE_ONCE`/`READ_ONCE` are used for the slot.
-- The slot holds `nb9_entry`, an assembly trampoline. Commands 601..630 branch
+- The slot holds `nb9_entry`, an assembly trampoline. Commands 601..631 branch
   into the module; **every other ioctl tail-branches** to the saved original
   handler, so a task blocked inside the real handler (binder, input, DRM)
   never holds a return address into module text — a precondition for ever
@@ -149,7 +149,7 @@ RT/NB9:
 
 ```sh
 su -c 'sh install-rt.sh'
-dmesg | grep nb9                       # "nb9: ready (ABI 601..630, sys_ioctl hooked)"
+dmesg | grep nb9                       # "nb9: ready (ABI 601..631, sys_ioctl hooked)"
 su -c '/data/local/tmp/nb9/loader --probe-rt; echo $?'   # 0 = active
 su -c '/data/local/tmp/nb9/loader -u nb9'
 su -c '/data/local/tmp/nb9/loader --probe-rt; echo $?'   # 1 = gone

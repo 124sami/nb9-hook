@@ -7,7 +7,7 @@ KernelSU, SukiSU or Magisk staging is needed.
 
 | Family | Transport | Command range | Header |
 |---|---|---|---|
-| **RT / NB9** | `ioctl(0, 601..630, arg)` via a `sys_call_table[__NR_ioctl]` data hook | 601–630 | `kernel.h` |
+| **RT / NB9** | `ioctl(0, 601..631, arg)` via a `sys_call_table[__NR_ioctl]` data hook | 601–631 | `kernel.h` |
 | **QX** | char device, `ioctl(fd, 0x800..0x812, arg)` | 0x800–0x812 | `qx-对接.h` |
 
 The engine behind both is shared: process memory read/write, PID/base lookup,
@@ -56,7 +56,7 @@ by `scripts/build-all.sh`), and `scripts/verify_dist.py` refuses a stale copy.
 Both installers must run as root and extract into their own directory:
 
 ```sh
-# RT / NB9 (ioctl 601..630)
+# RT / NB9 (ioctl 601..631)
 su -c 'sh install-rt.sh'
 
 # QX (0x800..0x812).  Starts the tiny /data/<6 letters> helper too.
@@ -127,7 +127,7 @@ previously loaded).
   patches kernel text. The PTE/PMD of that slot is made writable for the store
   and the exact original protection is restored, including the original-flags
   save used by the teardown.
-- The table entry points at `nb9_entry` (assembly). It only forwards 601..630
+- The table entry points at `nb9_entry` (assembly). It only forwards 601..631
   to the module and **tail-branches** every other ioctl to the saved original
   handler, so a task blocked in `binder_ioctl()` or similar never keeps a
   return address inside module text and `rmmod` can always free it.

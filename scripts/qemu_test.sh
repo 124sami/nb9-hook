@@ -19,13 +19,18 @@ CC="${CC:-aarch64-linux-gnu-gcc}"
 QEMU="${QEMU:-qemu-aarch64}"
 CFLAGS="${CFLAGS:--static -nostdlib -ffreestanding -fno-stack-protector -fno-pie -no-pie -Os -Wall -Wextra -Wno-attributes}"
 
+# Missing tools are a failure, not a pass: CI installs both, and a local
+# "skip" that exits 0 looks exactly like a green test. Set QEMU_TEST_SKIP=1
+# to explicitly allow skipping on a machine without the toolchain.
 if ! command -v "$CC" >/dev/null 2>&1; then
-	echo "skip: $CC not found (install gcc-aarch64-linux-gnu)" >&2
-	exit 0
+	echo "missing: $CC not found (install gcc-aarch64-linux-gnu)" >&2
+	[ "${QEMU_TEST_SKIP:-0}" = 1 ] && exit 0
+	exit 1
 fi
 if ! command -v "$QEMU" >/dev/null 2>&1; then
-	echo "skip: $QEMU not found (install qemu-user)" >&2
-	exit 0
+	echo "missing: $QEMU not found (install qemu-user)" >&2
+	[ "${QEMU_TEST_SKIP:-0}" = 1 ] && exit 0
+	exit 1
 fi
 
 mkdir -p "$OUT"

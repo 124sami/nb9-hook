@@ -7,7 +7,7 @@
 #include <linux/linkage.h>
 
 #define NB9_CMD_LO 601
-#define NB9_CMD_HI 630
+#define NB9_CMD_HI 631
 
 	.text
 ENTRY(nb9_entry)

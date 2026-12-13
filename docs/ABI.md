@@ -4,7 +4,7 @@ Two independent userspace contracts are implemented. Both share the same
 engine and wire structures; only the transport and the command numbering
 differ.
 
-- **RT / NB9** — `kernel.h`, commands `601..630`, sent as
+- **RT / NB9** — `kernel.h`, commands `601..631`, sent as
   `ioctl(0, cmd, arg)`. Implemented by intercepting
   `sys_call_table[__NR_ioctl]`.
 - **QX** — `qx-对接.h`, commands `0x800..0x812`, sent as
@@ -47,6 +47,7 @@ drops. Return values are `0` on success and a negative errno on error.
 | 628 | — | `TOUCH_INIT` | `touch_init` (8 B) | |
 | 629 | — | `TOUCH_EVENT` | `touch_event` (16 B) | |
 | 630 | — | `TOUCH_DESTROY` | — | |
+| 631 | — | `BYPASS` | — | Currently a no-op stub returning `0`. It does not hide the module, hook, breakpoints or any other kernel state, and makes no claim about third-party anti-cheat detection or bans |
 
 QX extras:
 
@@ -109,7 +110,10 @@ confirmed against a live client:
   `BRK_UPDATE_TRACKING` (627),
 - which registers `HOOK_READREG` (619) is expected to expose for the FP unit,
 - the gyro uprobe contract behind `GYRO` (608 / `0x806`),
-- the `rot[2] = 3` encoding used by the inline-hook drops.
+- the `rot[2] = 3` encoding used by the inline-hook drops,
+- `BYPASS` (631): no reference/drop semantics were available, so it is kept
+  as a no-op returning `0`. It is not an anti-cheat bypass and must not be
+  presented as ban protection.
 
 The handlers are implemented to the best reading of the headers and are safe
 when the client sends unexpected values, but parity with the vendor driver is
