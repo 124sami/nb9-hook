@@ -37,6 +37,19 @@ cat > /data/local/tmp/uninstall-nb9qx.sh <<'UNINSTALL_EOF'
 UNINSTALL_EOF
 chmod 755 /data/local/tmp/uninstall-nb9qx.sh
 
+# kallsyms must show real addresses to root for the loader.  Save the old
+# value and put it back on exit: leaving kptr_restrict at 0 hands every
+# unprivileged process readable kernel pointers for the whole uptime.
+KPTR_OLD=
+if [ -r /proc/sys/kernel/kptr_restrict ]; then
+	KPTR_OLD=$(cat /proc/sys/kernel/kptr_restrict 2>/dev/null)
+fi
+restore_kptr() {
+	if [ -n "$KPTR_OLD" ]; then
+		echo "$KPTR_OLD" > /proc/sys/kernel/kptr_restrict 2>/dev/null
+	fi
+}
+trap restore_kptr EXIT
 if [ -w /proc/sys/kernel/kptr_restrict ]; then
 	echo 0 > /proc/sys/kernel/kptr_restrict 2>/dev/null || true
 fi

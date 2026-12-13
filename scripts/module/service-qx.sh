@@ -43,6 +43,18 @@ while [ "$i" -lt 120 ]; do
 	i=$((i + 1))
 done
 
+# The loader needs real kallsyms addresses; restore the previous
+# kptr_restrict when this script exits so it is not left at 0.
+KPTR_OLD=
+if [ -r /proc/sys/kernel/kptr_restrict ]; then
+	KPTR_OLD=$(cat /proc/sys/kernel/kptr_restrict 2>/dev/null)
+fi
+restore_kptr() {
+	if [ -n "$KPTR_OLD" ]; then
+		echo "$KPTR_OLD" > /proc/sys/kernel/kptr_restrict 2>/dev/null
+	fi
+}
+trap restore_kptr EXIT
 [ -w /proc/sys/kernel/kptr_restrict ] && \
 	echo 0 > /proc/sys/kernel/kptr_restrict 2>/dev/null
 

@@ -1,13 +1,16 @@
 /*
  * SPDX-License-Identifier: MIT
+ * License: MIT
  *
  * nb9-hook
+ * Author: mahdi bin iqbal <islamdmahadi943@gmail.com>
  * Copyright (c) 2026 mahdi bin iqbal <islamdmahadi943@gmail.com>
  */
+
 #include <linux/linkage.h>
 
 #define NB9_CMD_LO 601
-#define NB9_CMD_HI 631
+#define NB9_CMD_HI 632
 
 	.text
 ENTRY(nb9_entry)

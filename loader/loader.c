@@ -1,9 +1,12 @@
 /*
  * SPDX-License-Identifier: MIT
+ * License: MIT
  *
  * nb9-hook
+ * Author: mahdi bin iqbal <islamdmahadi943@gmail.com>
  * Copyright (c) 2026 mahdi bin iqbal <islamdmahadi943@gmail.com>
  */
+
 #include <stdint.h>
 #include <stddef.h>
 
@@ -17,6 +20,7 @@
 #define SYS_delete_module 106
 
 #define NB9_OP_HOOK_STATUS 618
+#define NB9_OP_STEALTH_OFF 632
 
 #define AT_FDCWD          (-100)
 #define O_RDONLY          0
@@ -632,6 +636,13 @@ __attribute__((used)) static void loader_main(unsigned long *sp)
 
 		ret = sc6(SYS_delete_module, (long)opt_unload,
 			  0x800 | (opt_force ? 0x200 : 0), 0, 0, 0, 0);
+		if (ret == -2 && seq(opt_unload, "nb9")) {
+
+			sc6(SYS_ioctl, 0, NB9_OP_STEALTH_OFF, 0, 0, 0, 0);
+			ret = sc6(SYS_delete_module, (long)opt_unload,
+				  0x800 | (opt_force ? 0x200 : 0),
+				  0, 0, 0, 0);
+		}
 		if (ret < 0) {
 			eputs("loader: delete_module(");
 			eputs(opt_unload);

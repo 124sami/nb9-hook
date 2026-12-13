@@ -1,9 +1,12 @@
 /*
  * SPDX-License-Identifier: MIT
+ * License: MIT
  *
  * nb9-hook
+ * Author: mahdi bin iqbal <islamdmahadi943@gmail.com>
  * Copyright (c) 2026 mahdi bin iqbal <islamdmahadi943@gmail.com>
  */
+
 #include <linux/module.h>
 #include <linux/kernel.h>
 #include <linux/init.h>
@@ -191,21 +194,19 @@ static const struct file_operations qx_fops = {
 
 static int __init qx_init(void)
 {
-	int ret;
-
 	NB9_ABI_CHECKS();
 	BUILD_BUG_ON(sizeof(struct qx_module_base) != 24);
 
 	qx_major = register_chrdev(0, "qx", &qx_fops);
 	if (qx_major < 0) {
-		pr_err("qx: register_chrdev failed: %d\n", qx_major);
+		NB9_ERR("qx: register_chrdev failed: %d\n", qx_major);
 		return qx_major;
 	}
 
 	nb9_proc_init();
 	nb9_gyro_init();
 
-	pr_info("qx: ready (major %d, commands 0x800..0x812)\n", qx_major);
+	NB9_LOG("qx: ready (major %d, commands 0x800..0x812)\n", qx_major);
 	return 0;
 }
 
@@ -220,7 +221,7 @@ static void __exit qx_exit(void)
 	while (atomic_read(&qx_active) && time_before(jiffies, deadline))
 		msleep(20);
 	if (atomic_read(&qx_active))
-		pr_warn("qx: %d ioctl still active, unloading anyway\n",
+		NB9_WARN("qx: %d ioctl still active, unloading anyway\n",
 			atomic_read(&qx_active));
 	synchronize_sched();
 
@@ -230,7 +231,7 @@ static void __exit qx_exit(void)
 	nb9_proc_exit();
 	mutex_unlock(&nb9_cmd_mutex);
 	qx_major = -1;
-	pr_info("qx: unloaded\n");
+	NB9_LOG("qx: unloaded\n");
 }
 
 module_init(qx_init);

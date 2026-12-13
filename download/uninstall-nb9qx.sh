@@ -49,6 +49,11 @@ do_rt() {
 	if loaded nb9; then
 		say "unloading nb9"
 		"$RTDIR/loader" -u nb9 || say "nb9 unload failed"
+	else
+		# BYPASS removes nb9 from /proc/modules.  loader -u still
+		# reaches it through the sys_call_table hook: on ENOENT it
+		# sends command 632 to re-link the module, then retries.
+		"$RTDIR/loader" -u nb9 >/dev/null 2>&1
 	fi
 	if ! loaded nb9 && [ -x "$RTDIR/loader" ] && \
 	   "$RTDIR/loader" --probe-rt >/dev/null 2>&1; then

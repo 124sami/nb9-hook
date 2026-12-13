@@ -7,7 +7,7 @@ KernelSU, SukiSU or Magisk staging is needed.
 
 | Family | Transport | Command range | Header |
 |---|---|---|---|
-| **RT / NB9** | `ioctl(0, 601..631, arg)` via a `sys_call_table[__NR_ioctl]` data hook | 601–631 | `kernel.h` |
+| **RT / NB9** | `ioctl(0, 601..631, arg)` via a `sys_call_table[__NR_ioctl]` data hook | 601–631 (+632 unhide) | `kernel.h` |
 | **QX** | char device, `ioctl(fd, 0x800..0x812, arg)` | 0x800–0x812 | `qx-对接.h` |
 
 The engine behind both is shared: process memory read/write, PID/base lookup,
@@ -56,7 +56,7 @@ by `scripts/build-all.sh`), and `scripts/verify_dist.py` refuses a stale copy.
 Both installers must run as root and extract into their own directory:
 
 ```sh
-# RT / NB9 (ioctl 601..631)
+# RT / NB9 (ioctl 601..632)
 su -c 'sh install-rt.sh'
 
 # QX (0x800..0x812).  Starts the tiny /data/<6 letters> helper too.
@@ -127,7 +127,7 @@ previously loaded).
   patches kernel text. The PTE/PMD of that slot is made writable for the store
   and the exact original protection is restored, including the original-flags
   save used by the teardown.
-- The table entry points at `nb9_entry` (assembly). It only forwards 601..631
+- The table entry points at `nb9_entry` (assembly). It only forwards 601..632
   to the module and **tail-branches** every other ioctl to the saved original
   handler, so a task blocked in `binder_ioctl()` or similar never keeps a
   return address inside module text and `rmmod` can always free it.
@@ -156,6 +156,64 @@ previously loaded).
 If something still goes wrong, the recovery path is always the same: reboot
 (or flash `02`/`03`, or `01` stock), then run the uninstaller. Nothing here
 changes the boot partition or the ramdisk.
+
+## Stealth (`BYPASS` 631 / `632`)
+
+`631 BYPASS` makes the loaded RT module disappear from every list a
+userspace scanner can read without kernel memory access. It is **off until
+the client asks for it**; `632` (extension, not in the vendor header) reverses
+it. QX does not expose either command — its client discovers the module on
+purpose.
+
+What `631` changes, all in [src/nb9_stealth.c](src/nb9_stealth.c):
+
+| Surface | Effect |
+|---|---|
+| `/proc/modules`, `lsmod` | module unlinked from `kernel/module.c:modules` (RCU-safe, one grace period) |
+| `/proc/kallsyms` | module symbols come from that same list, so `nb9_*` names vanish |
+| `/sys/module/nb9` | `kobject_del()` removes the directory; the kobject itself is released by the normal unload path |
+| `/proc/sys/kernel/tainted` | `TAINT_OOT_MODULE` and `TAINT_UNSIGNED_MODULE` cleared |
+| `/proc/modules` footer | `last_unloaded_module` cleared, so a reload leaves no `[last unloaded: nb9]` |
+| dmesg, `/dev/kmsg` | ring buffer cleared, `dmesg_restrict=1` |
+| `%pK` in proc/sysfs | `kptr_restrict=2` |
+| driver logs | every `NB9_LOG/WARN/ERR` is suppressed while stealth is on |
+
+The old values of `dmesg_restrict` and `kptr_restrict` are saved and restored
+by `632`, by `nb9_exit`, and the installers now restore `kptr_restrict` as
+soon as the loader has read kallsyms instead of leaving it at 0. `632` re-links
+the module list entry; it does not recreate `/sys/module/nb9` or restore the
+taint bits, which is fine because it only exists to let the unload proceed.
+
+Process hiding covers both `/proc` paths. Unlinking the leader from the task
+list is not enough on 4.19: `proc_pid_readdir()` walks the pid-namespace IDR
+through `next_tgid()`/`find_ge_pid()`, and `proc_pid_lookup()` /
+`proc_task_lookup()` resolve numeric names through the pid hash. Two probes
+close the remaining holes:
+
+- a kprobe on `find_ge_pid()` raises the directory position past a hidden
+  tgid when the call comes from `next_tgid()`/`proc_pid_readdir()`, so
+  `ls /proc` and `ps` skip the entry;
+- a kretprobe on `find_task_by_pid_ns()` forces NULL when `proc_pid_lookup()`
+  or `proc_task_lookup()` asks for a hidden tgid, so `/proc/<pid>` and
+  `/proc/<pid>/task/<tid>` return `-ENOENT`.
+
+The hidden process is exempt from both, which keeps `/proc/self`,
+`/proc/thread-self` and its own `/proc/<pid>` working. The stored tgid is a
+global number; for a `/proc` mounted in a child pid namespace it is mapped
+with `pid_nr_ns()` before comparison.
+
+Two consequences worth knowing before enabling it:
+
+- Other processes — including `system_server`, `lmkd` and `ps` — also get
+  `-ENOENT` for the hidden pid. `kill(pid)` and `waitpid()` are not affected;
+  the task still exists and exits normally.
+- A module hidden by `631` cannot be found by `delete_module()`.
+  `loader -u nb9` handles this: on `ENOENT` it sends `632`, then retries.
+  The uninstaller and `service-rt.sh` call `loader -u nb9` first, so a reboot
+  is only needed if the syscall hook itself is gone (command `606`).
+
+`632` is additive to the vendor ABI: the trampoline accepts 601..632, and
+nothing in the range 601..631 changed shape.
 
 ## Verified on device
 

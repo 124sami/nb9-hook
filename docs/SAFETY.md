@@ -33,7 +33,7 @@ must relocate, and it does not patch kernel text at all.
   `.data..ro_after_init` and image `.rodata` sections both end up exactly as
   the kernel link created them.
 - `WRITE_ONCE`/`READ_ONCE` are used for the slot.
-- The slot holds `nb9_entry`, an assembly trampoline. Commands 601..631 branch
+- The slot holds `nb9_entry`, an assembly trampoline. Commands 601..632 branch
   into the module; **every other ioctl tail-branches** to the saved original
   handler, so a task blocked inside the real handler (binder, input, DRM)
   never holds a return address into module text — a precondition for ever
@@ -48,6 +48,7 @@ must relocate, and it does not patch kernel text at all.
 restore sys_call_table entry
 drain nb9_active (a task may have fetched the pointer just before the restore)
 synchronize_sched()
+restore stealth state (sysctls; re-link the module if BYPASS was on)
 clear hardware/software/hook breakpoints
 destroy touch + gyro devices
 unregister do_exit kprobe (re-linking hidden tasks first)
@@ -67,16 +68,30 @@ to be descheduled there at all.
 
 ## Hidden processes
 
-`HIDE_PROCESS` unlinks the task from the pid hash / task list. If the module
-were unloaded while a process is still hidden, nothing could ever re-link it.
+`HIDE_PROCESS` unlinks the leader from the global task list and registers
+filters on both `/proc` paths. If the module were unloaded while a process is
+still hidden, nothing could ever re-link it.
 
 - `nb9_proc_init` registers a `do_exit` kprobe, which re-links a hidden leader
   when it exits normally.
 - `OP_CMD_HIDE_PROCESS` **refuses to run** (returns `-EOPNOTSUPP`) if that
   kprobe could not be installed.
+- On 4.19 `/proc` readdir does **not** walk the task list: `next_tgid()` calls
+  `find_ge_pid()` against the pid-namespace IDR. A kprobe on `find_ge_pid()`
+  raises the directory position past a hidden tgid, so `ls /proc` skips it.
+- A kretprobe on `find_task_by_pid_ns()` closes the direct-lookup hole: when
+  `proc_pid_lookup()` or `proc_task_lookup()` resolves a hidden tgid, the
+  result is forced to NULL and `/proc/<pid>` returns `-ENOENT`. The hidden
+  process itself is exempt so `/proc/self` keeps working.
+- If either probe cannot be registered, the warning is printed and hiding
+  falls back to the remaining layers; it does not abort the hide.
 - `nb9_proc_exit` walks the hidden list and re-links every leader **before**
-  the kprobe is unregistered.
+  the probes are unregistered.
 - `RECOVER_PROCESS` re-links explicitly and is safe to call twice.
+
+Tradeoff: `system_server`, `lmkd` and `ps` also get `-ENOENT` for a hidden
+pid. Scheduling, `kill(pid)` and `waitpid()` use the pid hash or the child
+list, not `proc_pid_lookup()`, so they are unaffected.
 
 ## Breakpoints and tracking
 
@@ -108,7 +123,9 @@ were unloaded while a process is still hidden, nothing could ever re-link it.
 
 1. stop the QX helper (TERM, then KILL after a second) and remove its
    `/data/<name>` path,
-2. `delete_module` each loaded module with `O_NONBLOCK`,
+2. `delete_module` each loaded module with `O_NONBLOCK`; for `nb9`, an
+   `ENOENT` means the module hid itself with `BYPASS`, so `loader -u nb9`
+   sends command `632` to re-link it and retries,
 3. if a module stays loaded, keep the files and tell the user to reboot,
 4. if a **built-in** driver is detected (images `04`/`05`), say so honestly:
    the helper is stopped, but only flashing `02`/`03` (or `01` stock) removes
@@ -149,7 +166,7 @@ RT/NB9:
 
 ```sh
 su -c 'sh install-rt.sh'
-dmesg | grep nb9                       # "nb9: ready (ABI 601..631, sys_ioctl hooked)"
+dmesg | grep nb9                       # "nb9: ready (ABI 601..632, sys_ioctl hooked)"
 su -c '/data/local/tmp/nb9/loader --probe-rt; echo $?'   # 0 = active
 su -c '/data/local/tmp/nb9/loader -u nb9'
 su -c '/data/local/tmp/nb9/loader --probe-rt; echo $?'   # 1 = gone

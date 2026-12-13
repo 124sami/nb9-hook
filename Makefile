@@ -22,7 +22,8 @@ nb9-objs := \
 	src/nb9_hook.o \
 	src/nb9_touch.o \
 	src/nb9_gyro.o \
-	src/nb9_tracking.o
+	src/nb9_tracking.o \
+	src/nb9_stealth.o
 
 # QX ABI (qx-对接.h): char device, ioctl 0x800..0x812.  Reuses the common
 # breakpoint/memory/hide/gyro engine; MODULE_BASE has its own 24-byte code.
@@ -32,7 +33,8 @@ qx-objs := \
 	src/nb9_mem.o \
 	src/nb9_proc.o \
 	src/nb9_gyro.o \
-	src/nb9_tracking.o
+	src/nb9_tracking.o \
+	src/nb9_stealth.o
 
 ccflags-y += -I$(src)/src
 

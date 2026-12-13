@@ -6,7 +6,8 @@ differ.
 
 - **RT / NB9** — `kernel.h`, commands `601..631`, sent as
   `ioctl(0, cmd, arg)`. Implemented by intercepting
-  `sys_call_table[__NR_ioctl]`.
+  `sys_call_table[__NR_ioctl]`. Command `632` is a local extension (un-stealth,
+  see below).
 - **QX** — `qx-对接.h`, commands `0x800..0x812`, sent as
   `ioctl(fd, cmd, arg)` on a private char device.
 
@@ -21,7 +22,7 @@ drops. Return values are `0` on success and a negative errno on error.
 | 602 | — | `WRITE` | `COPY_MEMORY` | writes target process memory |
 | 603 | `0x803` | `BASE` / `MODULE_BASE` | `MODULE_BASE` | RT: 32 B, QX: 24 B (`pid`, pad, name, base) |
 | 604 | — | `GETPID` | — | returns the calling task's pid as the ioctl result |
-| 605 | `0x804` | `HIDE_PROCESS` | — | hides the calling process from `/proc` |
+| 605 | `0x804` | `HIDE_PROCESS` | — | hides the calling process from `/proc` readdir (`find_ge_pid` filter) and numeric lookups (`find_task_by_pid_ns` filter); requires the `do_exit` kprobe |
 | 606 | — | `UN_HOOK` | — | clears breakpoints, touch and the RT hook |
 | 607 | `0x805` | `RECOVER_PROCESS` | — | re-links a hidden process |
 | 608 | `0x806` | `GYRO` | `gyro_config_cmd` (20 B) | input-device gyro injection |
@@ -47,7 +48,8 @@ drops. Return values are `0` on success and a negative errno on error.
 | 628 | — | `TOUCH_INIT` | `touch_init` (8 B) | |
 | 629 | — | `TOUCH_EVENT` | `touch_event` (16 B) | |
 | 630 | — | `TOUCH_DESTROY` | — | |
-| 631 | — | `BYPASS` | — | Currently a no-op stub returning `0`. It does not hide the module, hook, breakpoints or any other kernel state, and makes no claim about third-party anti-cheat detection or bans |
+| 631 | — | `BYPASS` | — | hides the loaded module: unlinks it from the module list, removes `/sys/module/nb9`, clears the OOT/unsigned taint bits, clears `last_unloaded_module`, wipes the dmesg ring buffer, sets `dmesg_restrict=1` and `kptr_restrict=2`, and gates the driver's own printks. Idempotent |
+| 632 | — | `STEALTH_OFF` (extension) | — | reverses `BYPASS`: re-links the module list entry and restores `dmesg_restrict`/`kptr_restrict`. Required before `delete_module()` finds a hidden module; `loader -u nb9` sends it automatically on `ENOENT` |
 
 QX extras:
 
@@ -110,10 +112,7 @@ confirmed against a live client:
   `BRK_UPDATE_TRACKING` (627),
 - which registers `HOOK_READREG` (619) is expected to expose for the FP unit,
 - the gyro uprobe contract behind `GYRO` (608 / `0x806`),
-- the `rot[2] = 3` encoding used by the inline-hook drops,
-- `BYPASS` (631): no reference/drop semantics were available, so it is kept
-  as a no-op returning `0`. It is not an anti-cheat bypass and must not be
-  presented as ban protection.
+- the `rot[2] = 3` encoding used by the inline-hook drops.
 
 The handlers are implemented to the best reading of the headers and are safe
 when the client sends unexpected values, but parity with the vendor driver is

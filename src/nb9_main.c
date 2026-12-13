@@ -1,9 +1,12 @@
 /*
  * SPDX-License-Identifier: MIT
+ * License: MIT
  *
  * nb9-hook
+ * Author: mahdi bin iqbal <islamdmahadi943@gmail.com>
  * Copyright (c) 2026 mahdi bin iqbal <islamdmahadi943@gmail.com>
  */
+
 #include <linux/module.h>
 #include <linux/kernel.h>
 #include <linux/init.h>
@@ -108,11 +111,6 @@ int nb9_page_set_writable(unsigned long addr, bool writable)
 	return 0;
 }
 
-long nb9_cmd_bypass(void)
-{
-	return 0;
-}
-
 static int nb9_install_hook(void)
 {
 	unsigned long slot = (unsigned long)&sys_call_table[__NR_ioctl];
@@ -132,7 +130,7 @@ static int nb9_install_hook(void)
 	WRITE_ONCE(*(syscall_fn_t *)slot, nb9_entry);
 
 	if (nb9_page_set_writable(slot, false))
-		pr_err(NB9_NAME ": .rodata left writable after install\n");
+		NB9_ERR(NB9_NAME ": .rodata left writable after install\n");
 	nb9_installed = true;
 	return 0;
 }
@@ -147,7 +145,7 @@ static void nb9_uninstall_hook(void)
 	if (nb9_page_set_writable(slot, true) == 0) {
 		WRITE_ONCE(*(syscall_fn_t *)slot, nb9_orig_ioctl);
 		if (nb9_page_set_writable(slot, false)) {
-			pr_err(NB9_NAME ": .rodata restore failed, retrying\n");
+			NB9_ERR(NB9_NAME ": .rodata restore failed, retrying\n");
 			nb9_page_set_writable(slot, false);
 		}
 	}
@@ -233,7 +231,9 @@ static long nb9_dispatch(unsigned int cmd, u64 arg)
 	case OP_CMD_TOUCH_DESTROY:
 		return nb9_cmd_touch_destroy();
 	case OP_CMD_BYPASS:
-		return nb9_cmd_bypass();
+		return nb9_stealth_enable();
+	case OP_CMD_STEALTH_OFF:
+		return nb9_stealth_disable();
 
 	default:
 		return -ENOSYS;
@@ -262,19 +262,20 @@ static int __init nb9_init(void)
 	BUILD_BUG_ON(OP_CMD_READ != 601);
 	BUILD_BUG_ON(OP_CMD_TOUCH_DESTROY != 630);
 	BUILD_BUG_ON(OP_CMD_BYPASS != 631);
+	BUILD_BUG_ON(OP_CMD_STEALTH_OFF != 632);
 
 	nb9_proc_init();
 	nb9_gyro_init();
 
 	ret = nb9_install_hook();
 	if (ret) {
-		pr_err(NB9_NAME ": cannot hook sys_ioctl: %d\n", ret);
+		NB9_ERR(NB9_NAME ": cannot hook sys_ioctl: %d\n", ret);
 		nb9_gyro_exit();
 		nb9_proc_exit();
 		return ret;
 	}
 
-	pr_info(NB9_NAME ": ready (ABI 601..631, sys_ioctl hooked)\n");
+	NB9_LOG(NB9_NAME ": ready (ABI 601..632, sys_ioctl hooked)\n");
 	return 0;
 }
 
@@ -291,15 +292,17 @@ static void __exit nb9_exit(void)
 	while (atomic_read(&nb9_active) && time_before(jiffies, deadline)) {
 		if (!warned &&
 		    time_after(jiffies, deadline - msecs_to_jiffies(25000))) {
-			pr_warn(NB9_NAME ": unload waiting for in-flight ioctl\n");
+			NB9_WARN(NB9_NAME ": unload waiting for in-flight ioctl\n");
 			warned = true;
 		}
 		msleep(20);
 	}
 	if (atomic_read(&nb9_active))
-		pr_warn(NB9_NAME ": %d ioctl still active, unloading anyway\n",
+		NB9_WARN(NB9_NAME ": %d ioctl still active, unloading anyway\n",
 			atomic_read(&nb9_active));
 	synchronize_sched();
+
+	nb9_stealth_disable();
 
 	nb9_bp_clear(false, false);
 	nb9_bp_clear(true, false);
@@ -307,7 +310,7 @@ static void __exit nb9_exit(void)
 	nb9_touch_exit();
 	nb9_gyro_exit();
 	nb9_proc_exit();
-	pr_info(NB9_NAME ": unloaded\n");
+	NB9_LOG(NB9_NAME ": unloaded\n");
 }
 
 module_init(nb9_init);
@@ -315,5 +318,5 @@ module_exit(nb9_exit);
 
 MODULE_LICENSE("Dual MIT/GPL");
 MODULE_AUTHOR("mahdi bin iqbal <islamdmahadi943@gmail.com>");
-MODULE_DESCRIPTION("NB9 601..631 ioctl ABI for Linux 4.19 arm64 (educational)");
+MODULE_DESCRIPTION("NB9 601..632 ioctl ABI for Linux 4.19 arm64 (educational)");
 MODULE_VERSION("1.0.0");

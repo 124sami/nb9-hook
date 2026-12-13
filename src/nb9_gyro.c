@@ -1,9 +1,12 @@
 /*
  * SPDX-License-Identifier: MIT
+ * License: MIT
  *
  * nb9-hook
+ * Author: mahdi bin iqbal <islamdmahadi943@gmail.com>
  * Copyright (c) 2026 mahdi bin iqbal <islamdmahadi943@gmail.com>
  */
+
 #include <linux/module.h>
 #include <linux/kernel.h>
 #include <linux/kprobes.h>
@@ -178,7 +181,7 @@ int nb9_gyro_init(void)
 	memset(&nb9_gyro_cfg, 0, sizeof(nb9_gyro_cfg));
 	ret = register_kprobe(&nb9_gyro_kp);
 	if (ret) {
-		pr_warn(NB9_NAME ": input_event kprobe unavailable: %d\n", ret);
+		NB9_WARN(NB9_NAME ": input_event kprobe unavailable: %d\n", ret);
 		nb9_gyro_kp_ok = false;
 		return 0;
 	}

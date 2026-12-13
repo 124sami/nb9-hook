@@ -1,13 +1,17 @@
 /*
  * SPDX-License-Identifier: MIT
+ * License: MIT
  *
  * nb9-hook
+ * Author: mahdi bin iqbal <islamdmahadi943@gmail.com>
  * Copyright (c) 2026 mahdi bin iqbal <islamdmahadi943@gmail.com>
  */
+
 #ifndef NB9_H
 #define NB9_H
 
 #include <linux/types.h>
+#include <linux/printk.h>
 #include <linux/list.h>
 #include <linux/spinlock.h>
 #include <linux/mutex.h>
@@ -88,6 +92,26 @@ void nb9_bp_overflow(struct perf_event *ev, struct perf_sample_data *data,
 
 extern struct mutex nb9_cmd_mutex;
 
+bool nb9_stealth_is_enabled(void);
+int  nb9_stealth_enable(void);
+int  nb9_stealth_disable(void);
+
+#define NB9_LOG(fmt, ...)                                                    \
+	do {                                                                 \
+		if (!nb9_stealth_is_enabled())                               \
+			pr_info(fmt, ##__VA_ARGS__);                         \
+	} while (0)
+#define NB9_WARN(fmt, ...)                                                   \
+	do {                                                                 \
+		if (!nb9_stealth_is_enabled())                               \
+			pr_warn(fmt, ##__VA_ARGS__);                         \
+	} while (0)
+#define NB9_ERR(fmt, ...)                                                    \
+	do {                                                                 \
+		if (!nb9_stealth_is_enabled())                               \
+			pr_err(fmt, ##__VA_ARGS__);                          \
+	} while (0)
+
 struct nb9_bp *nb9_bp_find(s32 pid, u64 addr, bool is_brk, bool is_hook);
 struct nb9_bp *nb9_bp_create(s32 pid, u64 addr, s32 type, s32 len,
 			     bool is_brk, bool is_hook);
@@ -119,7 +143,6 @@ long nb9_cmd_recover(void);
 long nb9_cmd_touch_init(u64 uarg);
 long nb9_cmd_touch_event(u64 uarg);
 long nb9_cmd_touch_destroy(void);
-long nb9_cmd_bypass(void);
 void nb9_touch_exit(void);
 
 int  nb9_gyro_init(void);
