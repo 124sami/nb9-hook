@@ -30,7 +30,7 @@ jobs:
             device-tree-compiler clang-11 lld-11 llvm-11 \
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
 
-      - name: Patch defconfig (disable LTO/CFI/WERROR, enable hooks/modversions)
+      - name: Patch defconfig (disable LTO/CFI/WERROR, enable required options)
         run: |
           set -eux
           DEFCONFIG_FILE=$(ls kernel/arch/arm64/configs/*nashc*defconfig | head -n 1)
@@ -45,14 +45,15 @@ jobs:
           grep -q 'CONFIG_KPROBES=y' "$DEFCONFIG_FILE" || echo 'CONFIG_KPROBES=y' >> "$DEFCONFIG_FILE"
           grep -q 'CONFIG_MODVERSIONS=y' "$DEFCONFIG_FILE" || echo 'CONFIG_MODVERSIONS=y' >> "$DEFCONFIG_FILE"
 
-      - name: Configure kernel with nashc defconfig
+      - name: Configure kernel with nashc_defconfig
         working-directory: kernel
         run: |
           set -eux
           DEFCONFIG_FILE=$(ls arch/arm64/configs/*nashc*defconfig | head -n 1)
-          DEFCONFIG_NAME=$(basename "$DEFCONFIG_FILE" _defconfig)
-          echo "Using defconfig: $DEFCONFIG_NAME"
-          make O=out ARCH=arm64 "$DEFCONFIG_NAME"
+          DEFCONFIG_TARGET=$(basename "$DEFCONFIG_FILE")
+          echo "Using defconfig target: $DEFCONFIG_TARGET"
+          make O=out ARCH=arm64 "$DEFCONFIG_TARGET"
+          ls -l out/.config
 
       - name: Build kernel to generate Module.symvers and Image
         working-directory: kernel
@@ -66,7 +67,7 @@ jobs:
             HOSTCC=gcc HOSTCFLAGS="-Wno-error" KCFLAGS="-Wno-error" \
             KBUILD_BUILD_USER=github KBUILD_BUILD_HOST=actions
 
-          # Optional dtbo.img if supported by this tree
+          # Optional dtbo.img if supported by the tree
           make -j$(nproc --all) O=out ARCH=arm64 \
             CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm \
             OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
@@ -85,15 +86,20 @@ jobs:
               break
             fi
           done
+
           if [ -z "$MODULE_DIR" ]; then
-            echo "Could not find module source directory with obj-m Makefile"
+            echo "ERROR: Could not find module source directory with an obj-m Makefile/Kbuild"
+            echo "=== nb9-hook tree (depth 3) ==="
             find . -maxdepth 3 -type f | sort
             exit 1
           fi
+
           echo "Module source dir: $MODULE_DIR"
           ls -la "$MODULE_DIR"
-          # Remove any prebuilt .ko in the module source dir
+
+          # Remove any old/prebuilt .ko in the module source dir
           find "$MODULE_DIR" -maxdepth 1 -name '*.ko' -delete
+
           export PATH="/usr/lib/llvm-11/bin:$PATH"
           make -C "$GITHUB_WORKSPACE/kernel" O="$GITHUB_WORKSPACE/kernel/out" \
             M="$GITHUB_WORKSPACE/nb9-hook/$MODULE_DIR" \
@@ -108,20 +114,20 @@ jobs:
           rm -rf artifacts
           mkdir -p artifacts/boot
 
-          # 1. Collect freshly built modules (exclude prebuilt download/dist)
+          # Collect freshly built modules (exclude prebuilt download/dist)
           find nb9-hook -name '*.ko' -not -path '*/download/*' -not -path '*/dist/*' -exec cp -v {} artifacts/ \;
           if [ ! -f artifacts/nb9.ko ] || [ ! -f artifacts/qx.ko ]; then
-            echo "Expected nb9.ko and qx.ko not found!"
-            echo "Found .ko files:"
+            echo "ERROR: Expected freshly built nb9.ko and qx.ko not found!"
+            echo "Found .ko files in nb9-hook:"
             find nb9-hook -name '*.ko'
             exit 1
           fi
 
-          # 2. Collect compiled kernel images and DTBs
+          # Collect compiled kernel images and DTBs
           ls -lh kernel/out/arch/arm64/boot/
           cp -v kernel/out/arch/arm64/boot/* artifacts/boot/ || true
 
-          # 3. Collect metadata
+          # Collect metadata
           cp -v kernel/out/.config artifacts/ || true
           cp -v kernel/out/System.map artifacts/ || true
 
