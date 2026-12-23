@@ -30,11 +30,10 @@ jobs:
             device-tree-compiler clang-11 lld-11 llvm-11 \
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
 
-      - name: Patch defconfig (disable LTO/CFI/WERROR, enable required options)
+      - name: Patch defconfig
         run: |
           set -eux
           DEFCONFIG_FILE=$(ls kernel/arch/arm64/configs/*nashc*defconfig | head -n 1)
-          echo "Patching $DEFCONFIG_FILE"
           sed -i '/CONFIG_LTO_CLANG/d' "$DEFCONFIG_FILE"
           sed -i '/CONFIG_LTO_CLANG_THIN/d' "$DEFCONFIG_FILE"
           sed -i '/CONFIG_LTO_CLANG_FULL/d' "$DEFCONFIG_FILE"
@@ -45,17 +44,16 @@ jobs:
           grep -q 'CONFIG_KPROBES=y' "$DEFCONFIG_FILE" || echo 'CONFIG_KPROBES=y' >> "$DEFCONFIG_FILE"
           grep -q 'CONFIG_MODVERSIONS=y' "$DEFCONFIG_FILE" || echo 'CONFIG_MODVERSIONS=y' >> "$DEFCONFIG_FILE"
 
-      - name: Configure kernel with nashc_defconfig
+      - name: Configure kernel
         working-directory: kernel
         run: |
           set -eux
-          DEFCONFIG_FILE=$(ls arch/arm64/configs/*nashc*defconfig | head -n 1)
-          DEFCONFIG_TARGET=$(basename "$DEFCONFIG_FILE")
+          DEFCONFIG_TARGET=$(basename "$(ls arch/arm64/configs/*nashc*defconfig | head -n 1)")
           echo "Using defconfig target: $DEFCONFIG_TARGET"
           make O=out ARCH=arm64 "$DEFCONFIG_TARGET"
           ls -l out/.config
 
-      - name: Build kernel to generate Module.symvers and Image
+      - name: Build kernel
         working-directory: kernel
         run: |
           set -eux
@@ -67,13 +65,27 @@ jobs:
             HOSTCC=gcc HOSTCFLAGS="-Wno-error" KCFLAGS="-Wno-error" \
             KBUILD_BUILD_USER=github KBUILD_BUILD_HOST=actions
 
-          # Optional dtbo.img if supported by the tree
-          make -j$(nproc --all) O=out ARCH=arm64 \
-            CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm \
-            OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
-            CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
-            HOSTCC=gcc HOSTCFLAGS="-Wno-error" KCFLAGS="-Wno-error" \
-            dtbo.img || true
+      - name: Patch nb9-hook source for Linux 4.19 compatibility
+        run: |
+          set -eux
+          cd nb9-hook
+
+          # 1. Add missing includes for get_task_mm/mmput/mmap_sem usage
+          for f in src/*.c; do
+            if grep -q 'get_task_mm\|mmput\|mmap_sem\|mmap_lock' "$f"; then
+              grep -q '#include <linux/mm.h>' "$f" || sed -i '1i #include <linux/mm.h>' "$f"
+              grep -q '#include <linux/sched/mm.h>' "$f" || sed -i '1i #include <linux/sched/mm.h>' "$f"
+            fi
+          done
+
+          # 2. Convert 5.x mmap_lock to 4.19 mmap_sem
+          find src -type f \( -name '*.c' -o -name '*.h' \) \
+            -exec sed -i 's/\bmmap_lock\b/mmap_sem/g' {} +
+
+          echo "--- Remaining mmap_lock references ---"
+          grep -R 'mmap_lock' src || true
+          echo "--- mmap_sem references ---"
+          grep -R 'mmap_sem' src | head -n 20
 
       - name: Locate and build out-of-tree nb9/qx modules
         run: |
@@ -89,15 +101,11 @@ jobs:
 
           if [ -z "$MODULE_DIR" ]; then
             echo "ERROR: Could not find module source directory with an obj-m Makefile/Kbuild"
-            echo "=== nb9-hook tree (depth 3) ==="
             find . -maxdepth 3 -type f | sort
             exit 1
           fi
 
           echo "Module source dir: $MODULE_DIR"
-          ls -la "$MODULE_DIR"
-
-          # Remove any old/prebuilt .ko in the module source dir
           find "$MODULE_DIR" -maxdepth 1 -name '*.ko' -delete
 
           export PATH="/usr/lib/llvm-11/bin:$PATH"
@@ -108,31 +116,23 @@ jobs:
             CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
             modules
 
-      - name: Collect kernel images, config, map, and .ko files
+      - name: Collect kernel images and .ko files
         run: |
           set -eux
           rm -rf artifacts
           mkdir -p artifacts/boot
 
-          # Collect freshly built modules (exclude prebuilt download/dist)
           find nb9-hook -name '*.ko' -not -path '*/download/*' -not -path '*/dist/*' -exec cp -v {} artifacts/ \;
           if [ ! -f artifacts/nb9.ko ] || [ ! -f artifacts/qx.ko ]; then
             echo "ERROR: Expected freshly built nb9.ko and qx.ko not found!"
-            echo "Found .ko files in nb9-hook:"
             find nb9-hook -name '*.ko'
             exit 1
           fi
 
-          # Collect compiled kernel images and DTBs
           ls -lh kernel/out/arch/arm64/boot/
           cp -v kernel/out/arch/arm64/boot/* artifacts/boot/ || true
-
-          # Collect metadata
           cp -v kernel/out/.config artifacts/ || true
           cp -v kernel/out/System.map artifacts/ || true
-
-          echo "=== Artifact contents ==="
-          find artifacts -maxdepth 2 -type f -ls
 
       - name: Upload kernel + modules artifact
         uses: actions/upload-artifact@v4
