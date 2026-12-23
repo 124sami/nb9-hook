@@ -1,4 +1,4 @@
-name: Step 1 - Build .ko modules + kernel
+name: Step 1 - Build .ko modules + kernel (exports fixed)
 
 on:
   workflow_dispatch:
@@ -30,19 +30,66 @@ jobs:
             device-tree-compiler clang-11 lld-11 llvm-11 \
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
 
-      - name: Patch defconfig
+      - name: Patch defconfig (disable LTO/CFI/WERROR AND TRIM_UNUSED_KSYMS)
         run: |
           set -eux
           DEFCONFIG_FILE=$(ls kernel/arch/arm64/configs/*nashc*defconfig | head -n 1)
-          sed -i '/CONFIG_LTO_CLANG/d' "$DEFCONFIG_FILE"
-          sed -i '/CONFIG_LTO_CLANG_THIN/d' "$DEFCONFIG_FILE"
-          sed -i '/CONFIG_LTO_CLANG_FULL/d' "$DEFCONFIG_FILE"
-          sed -i '/CONFIG_CFI_CLANG/d' "$DEFCONFIG_FILE"
-          sed -i '/CONFIG_WERROR/d' "$DEFCONFIG_FILE"
-          grep -q 'CONFIG_KALLSYMS_ALL=y' "$DEFCONFIG_FILE" || echo 'CONFIG_KALLSYMS_ALL=y' >> "$DEFCONFIG_FILE"
+          echo "Patching $DEFCONFIG_FILE"
+
+          # Disable LTO / CFI / WERROR (avoid clang 11 LTO crash, allow sys_call_table hook)
+          sed -i '/CONFIG_LTO_CLANG/d'          "$DEFCONFIG_FILE"
+          sed -i '/CONFIG_LTO_CLANG_THIN/d'     "$DEFCONFIG_FILE"
+          sed -i '/CONFIG_LTO_CLANG_FULL/d'     "$DEFCONFIG_FILE"
+          sed -i '/CONFIG_CFI_CLANG/d'          "$DEFCONFIG_FILE"
+          sed -i '/CONFIG_WERROR/d'             "$DEFCONFIG_FILE"
+
+          # CRITICAL: disable TRIM_UNUSED_KSYMS.
+          # It was stripping most EXPORT_SYMBOL entries from Module.symvers,
+          # causing modpost to report kfree/__kmalloc/etc. as "undefined".
+          sed -i '/CONFIG_TRIM_UNUSED_KSYMS/d'  "$DEFCONFIG_FILE"
+          echo '# CONFIG_TRIM_UNUSED_KSYMS is not set' >> "$DEFCONFIG_FILE"
+
+          # Required by NB9/QX modules
+          grep -q 'CONFIG_KALLSYMS_ALL=y'  "$DEFCONFIG_FILE" || echo 'CONFIG_KALLSYMS_ALL=y'  >> "$DEFCONFIG_FILE"
           grep -q 'CONFIG_HW_BREAKPOINT=y' "$DEFCONFIG_FILE" || echo 'CONFIG_HW_BREAKPOINT=y' >> "$DEFCONFIG_FILE"
-          grep -q 'CONFIG_KPROBES=y' "$DEFCONFIG_FILE" || echo 'CONFIG_KPROBES=y' >> "$DEFCONFIG_FILE"
-          grep -q 'CONFIG_MODVERSIONS=y' "$DEFCONFIG_FILE" || echo 'CONFIG_MODVERSIONS=y' >> "$DEFCONFIG_FILE"
+          grep -q 'CONFIG_KPROBES=y'       "$DEFCONFIG_FILE" || echo 'CONFIG_KPROBES=y'       >> "$DEFCONFIG_FILE"
+          grep -q 'CONFIG_MODVERSIONS=y'   "$DEFCONFIG_FILE" || echo 'CONFIG_MODVERSIONS=y'   >> "$DEFCONFIG_FILE"
+
+      - name: Export unexported internal symbols (required by NB9/QX)
+        run: |
+          set -eux
+          add_export() {
+            file="$1"; sym="$2"
+            if [ ! -f "$file" ]; then
+              echo "WARN: $file not found, skipping $sym"
+              return
+            fi
+            if grep -q "EXPORT_SYMBOL.*($sym);" "$file"; then
+              echo "SKIP: $sym already exported in $file"
+            else
+              printf '\nEXPORT_SYMBOL_GPL(%s);\n' "$sym" >> "$file"
+              echo "ADD:  EXPORT_SYMBOL_GPL($sym) -> $file"
+            fi
+          }
+
+          # arm64-specific: sys_call_table (not exported in vanilla arm64)
+          add_export kernel/arch/arm64/kernel/sys.c   sys_call_table
+
+          # core kernel symbols not exported in vanilla 4.19
+          add_export kernel/mm/init-mm.c              init_mm
+          add_export kernel/kernel/fork.c             tasklist_lock
+          add_export kernel/kernel/sysctl.c           kptr_restrict
+          add_export kernel/kernel/sysctl.c           dmesg_restrict
+          add_export kernel/kernel/panic.c            tainted_mask
+          add_export kernel/kernel/printk/printk.c    do_syslog
+          add_export kernel/kernel/module.c           modules
+          add_export kernel/kernel/module.c           last_unloaded_module
+          add_export kernel/kernel/locking/qrwlock.c  queued_write_lock_slowpath
+          add_export kernel/kernel/kallsyms.c         kallsyms_lookup_size_offset
+
+          echo "=== Sanity: verify exports present ==="
+          grep -R "EXPORT_SYMBOL.*(sys_call_table)" kernel/arch/arm64/kernel/sys.c || echo "MISSING sys_call_table"
+          grep -R "EXPORT_SYMBOL.*(init_mm)"        kernel/mm/init-mm.c        || echo "MISSING init_mm"
 
       - name: Configure kernel
         working-directory: kernel
@@ -52,6 +99,11 @@ jobs:
           echo "Using defconfig target: $DEFCONFIG_TARGET"
           make O=out ARCH=arm64 "$DEFCONFIG_TARGET"
           ls -l out/.config
+          if grep -q '^CONFIG_TRIM_UNUSED_KSYMS=y' out/.config; then
+            echo "ERROR: TRIM_UNUSED_KSYMS still enabled in .config!"
+            exit 1
+          fi
+          echo "OK: TRIM_UNUSED_KSYMS is disabled"
 
       - name: Build kernel
         working-directory: kernel
@@ -65,24 +117,28 @@ jobs:
             HOSTCC=gcc HOSTCFLAGS="-Wno-error" KCFLAGS="-Wno-error" \
             KBUILD_BUILD_USER=github KBUILD_BUILD_HOST=actions
 
+          echo "=== Module.symvers stats ==="
+          wc -l out/Module.symvers
+          echo "--- ksymtab count in System.map ---"
+          grep -c '__ksymtab_' out/System.map
+          echo "--- spot check exported symbols ---"
+          grep -w kfree           out/Module.symvers | head -2 || true
+          grep -w sys_call_table  out/Module.symvers | head -2 || true
+          grep -w init_mm         out/Module.symvers | head -2 || true
+
       - name: Patch nb9-hook source for Linux 4.19 compatibility
         run: |
           set -eux
           cd nb9-hook
-
-          # 1. Add missing includes for get_task_mm/mmput/mmap_sem usage
           for f in src/*.c; do
             if grep -q 'get_task_mm\|mmput\|mmap_sem\|mmap_lock' "$f"; then
-              grep -q '#include <linux/mm.h>' "$f" || sed -i '1i #include <linux/mm.h>' "$f"
+              grep -q '#include <linux/mm.h>'       "$f" || sed -i '1i #include <linux/mm.h>'       "$f"
               grep -q '#include <linux/sched/mm.h>' "$f" || sed -i '1i #include <linux/sched/mm.h>' "$f"
             fi
           done
-
-          # 2. Convert 5.x mmap_lock to 4.19 mmap_sem
           find src -type f \( -name '*.c' -o -name '*.h' \) \
             -exec sed -i 's/\bmmap_lock\b/mmap_sem/g' {} +
-
-          echo "--- Remaining mmap_lock references ---"
+          echo "--- Remaining mmap_lock references (should be empty) ---"
           grep -R 'mmap_lock' src || true
           echo "--- mmap_sem references ---"
           grep -R 'mmap_sem' src | head -n 20
@@ -98,25 +154,29 @@ jobs:
               break
             fi
           done
-
           if [ -z "$MODULE_DIR" ]; then
-            echo "ERROR: Could not find module source directory with an obj-m Makefile/Kbuild"
+            echo "ERROR: Could not find module source dir with obj-m"
             find . -maxdepth 3 -type f | sort
             exit 1
           fi
-
           echo "Module source dir: $MODULE_DIR"
           find "$MODULE_DIR" -maxdepth 1 -name '*.ko' -delete
 
-          export PATH="/usr/lib/llvm-11/bin:$PATH"
-          make -C "$GITHUB_WORKSPACE/kernel" O="$GITHUB_WORKSPACE/kernel/out" \
-            M="$GITHUB_WORKSPACE/nb9-hook/$MODULE_DIR" \
-            ARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm \
-            OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
-            CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
-            modules
+          SYMVERS="$GITHUB_WORKSPACE/kernel/out/Module.symvers"
+          test -s "$SYMVERS"
+          echo "Module.symvers entries: $(wc -l < "$SYMVERS")"
 
-      - name: Collect kernel images and .ko files
+          export PATH="/usr/lib/llvm-11/bin:$PATH"
+          make -C "$GITHUB_WORKSPACE/kernel" \
+               O="$GITHUB_WORKSPACE/kernel/out" \
+               M="$GITHUB_WORKSPACE/nb9-hook/$MODULE_DIR" \
+               KBUILD_EXTRA_SYMBOLS="$SYMVERS" \
+               ARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm \
+               OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
+               CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
+               modules
+
+      - name: Collect kernel images, config, map, Module.symvers, and .ko files
         run: |
           set -eux
           rm -rf artifacts
@@ -124,15 +184,21 @@ jobs:
 
           find nb9-hook -name '*.ko' -not -path '*/download/*' -not -path '*/dist/*' -exec cp -v {} artifacts/ \;
           if [ ! -f artifacts/nb9.ko ] || [ ! -f artifacts/qx.ko ]; then
-            echo "ERROR: Expected freshly built nb9.ko and qx.ko not found!"
+            echo "ERROR: Expected nb9.ko and qx.ko not found!"
             find nb9-hook -name '*.ko'
             exit 1
           fi
 
           ls -lh kernel/out/arch/arm64/boot/
-          cp -v kernel/out/arch/arm64/boot/* artifacts/boot/ || true
-          cp -v kernel/out/.config artifacts/ || true
-          cp -v kernel/out/System.map artifacts/ || true
+          cp -v kernel/out/arch/arm64/boot/Image         artifacts/boot/ || true
+          cp -v kernel/out/arch/arm64/boot/Image.gz      artifacts/boot/ || true
+          cp -v kernel/out/arch/arm64/boot/Image.gz-dtb  artifacts/boot/ || true
+          cp -v kernel/out/.config        artifacts/ || true
+          cp -v kernel/out/System.map     artifacts/ || true
+          cp -v kernel/out/Module.symvers artifacts/ || true
+
+          echo "=== Artifact contents ==="
+          find artifacts -maxdepth 2 -type f -ls
 
       - name: Upload kernel + modules artifact
         uses: actions/upload-artifact@v4
@@ -140,3 +206,4 @@ jobs:
           name: step1-kernel-and-ko-${{ github.run_number }}
           path: artifacts/
           if-no-files-found: error
+          include-hidden-files: true
