@@ -1,0 +1,87 @@
+name: Step 1 - Build .ko modules
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-modules:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout driver source
+        uses: actions/checkout@v4
+        with:
+          repository: 124sami/nb9-hook
+          path: nb9-hook
+
+      - name: Checkout nashc kernel
+        uses: actions/checkout@v4
+        with:
+          repository: 124sami/android_kernel_realme_nashc
+          path: kernel
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential ccache cpio curl flex git gnupg gperf \
+            libelf-dev libssl-dev libxml2-utils lz4 python3 rsync unzip zip \
+            device-tree-compiler clang-11 lld-11 llvm-11 \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
+
+      - name: Patch defconfig (disable LTO/CFI for Clang 11)
+        run: |
+          set -eux
+          DEFCONFIG_FILE=$(ls kernel/arch/arm64/configs/*nashc*defconfig | head -n 1)
+          sed -i '/CONFIG_LTO_CLANG/d' "$DEFCONFIG_FILE"
+          sed -i '/CONFIG_CFI_CLANG/d' "$DEFCONFIG_FILE"
+          sed -i '/CONFIG_WERROR/d' "$DEFCONFIG_FILE"
+
+      - name: Build kernel to generate Module.symvers
+        working-directory: kernel
+        run: |
+          set -eux
+          DEFCONFIG=$(ls arch/arm64/configs/*nashc*defconfig | head -n 1 | xargs -r basename -s _defconfig)
+          make O=out ARCH=arm64 "$DEFCONFIG"
+          make -j$(nproc --all) O=out ARCH=arm64 \
+            CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm \
+            OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
+            CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
+            HOSTCC=gcc HOSTCFLAGS="-Wno-error" KCFLAGS="-Wno-error" \
+            modules_prepare
+          # We need vmlinux for some module builds
+          make -j$(nproc --all) O=out ARCH=arm64 \
+            CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm \
+            OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
+            CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
+            HOSTCC=gcc HOSTCFLAGS="-Wno-error" KCFLAGS="-Wno-error" vmlinux
+
+      - name: Build out-of-tree nb9/qx modules
+        working-directory: nb9-hook
+        run: |
+          set -eux
+          # Find the kernel module source directory (likely 'nb9' or root)
+          MODULE_DIR=$(find . -maxdepth 2 -name 'Makefile' -exec grep -l 'obj-m' {} \; | head -n 1 | xargs -r dirname)
+          echo "Module source dir: $MODULE_DIR"
+          make -C "$GITHUB_WORKSPACE/kernel" O="$GITHUB_WORKSPACE/kernel/out" \
+            M="$GITHUB_WORKSPACE/nb9-hook/$MODULE_DIR" \
+            ARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm \
+            CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
+            modules
+
+      - name: Verify and upload .ko files
+        run: |
+          set -eux
+          find . -name '*.ko' -ls
+          mkdir -p artifacts
+          cp $(find . -name '*.ko') artifacts/ || true
+          ls -lh artifacts/
+        if: always()
+
+      - name: Upload compiled modules
+        uses: actions/upload-artifact@v4
+        with:
+          name: step1-ko-modules-${{ github.run_number }}
+          path: artifacts/
+          if-no-files-found: warn
