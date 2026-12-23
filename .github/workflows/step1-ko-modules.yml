@@ -6,7 +6,7 @@ on:
 jobs:
   build-modules:
     runs-on: ubuntu-22.04
-    timeout-minutes: 360
+    timeout-minutes: 420
 
     steps:
       - name: Checkout driver source
@@ -30,58 +30,78 @@ jobs:
             device-tree-compiler clang-11 lld-11 llvm-11 \
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
 
-      - name: Patch defconfig (disable LTO/CFI for Clang 11)
+      - name: Patch defconfig (disable LTO/CFI/WERROR)
         run: |
           set -eux
           DEFCONFIG_FILE=$(ls kernel/arch/arm64/configs/*nashc*defconfig | head -n 1)
+          echo "Patching $DEFCONFIG_FILE"
           sed -i '/CONFIG_LTO_CLANG/d' "$DEFCONFIG_FILE"
+          sed -i '/CONFIG_LTO_CLANG_THIN/d' "$DEFCONFIG_FILE"
+          sed -i '/CONFIG_LTO_CLANG_FULL/d' "$DEFCONFIG_FILE"
           sed -i '/CONFIG_CFI_CLANG/d' "$DEFCONFIG_FILE"
           sed -i '/CONFIG_WERROR/d' "$DEFCONFIG_FILE"
+          grep -q 'CONFIG_KALLSYMS_ALL=y' "$DEFCONFIG_FILE" || echo 'CONFIG_KALLSYMS_ALL=y' >> "$DEFCONFIG_FILE"
+          grep -q 'CONFIG_MODVERSIONS=y' "$DEFCONFIG_FILE" || echo 'CONFIG_MODVERSIONS=y' >> "$DEFCONFIG_FILE"
+
+      - name: Configure kernel with nashc_defconfig
+        working-directory: kernel
+        run: |
+          set -eux
+          make O=out ARCH=arm64 nashc_defconfig
 
       - name: Build kernel to generate Module.symvers
         working-directory: kernel
         run: |
           set -eux
-          DEFCONFIG=$(ls arch/arm64/configs/*nashc*defconfig | head -n 1 | xargs -r basename -s _defconfig)
-          make O=out ARCH=arm64 "$DEFCONFIG"
+          export PATH="/usr/lib/llvm-11/bin:$PATH"
           make -j$(nproc --all) O=out ARCH=arm64 \
             CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm \
             OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
             CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
             HOSTCC=gcc HOSTCFLAGS="-Wno-error" KCFLAGS="-Wno-error" \
-            modules_prepare
-          # We need vmlinux for some module builds
-          make -j$(nproc --all) O=out ARCH=arm64 \
-            CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm \
-            OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
-            CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
-            HOSTCC=gcc HOSTCFLAGS="-Wno-error" KCFLAGS="-Wno-error" vmlinux
+            KBUILD_BUILD_USER=github KBUILD_BUILD_HOST=actions
 
-      - name: Build out-of-tree nb9/qx modules
-        working-directory: nb9-hook
+      - name: Locate and build out-of-tree nb9/qx modules
         run: |
           set -eux
-          # Find the kernel module source directory (likely 'nb9' or root)
-          MODULE_DIR=$(find . -maxdepth 2 -name 'Makefile' -exec grep -l 'obj-m' {} \; | head -n 1 | xargs -r dirname)
+          cd nb9-hook
+          MODULE_DIR=""
+          for f in $(find . -maxdepth 3 \( -name 'Makefile' -o -name 'Kbuild' \)); do
+            if grep -q 'obj-m' "$f" 2>/dev/null; then
+              MODULE_DIR=$(dirname "$f")
+              break
+            fi
+          done
+          if [ -z "$MODULE_DIR" ]; then
+            echo "Could not find module source directory with obj-m Makefile"
+            find . -maxdepth 3 -type f | sort
+            exit 1
+          fi
           echo "Module source dir: $MODULE_DIR"
+          ls -la "$MODULE_DIR"
+          find "$MODULE_DIR" -name '*.ko' -delete
+          export PATH="/usr/lib/llvm-11/bin:$PATH"
           make -C "$GITHUB_WORKSPACE/kernel" O="$GITHUB_WORKSPACE/kernel/out" \
             M="$GITHUB_WORKSPACE/nb9-hook/$MODULE_DIR" \
             ARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm \
+            OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
             CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
             modules
 
-      - name: Verify and upload .ko files
+      - name: Collect and upload freshly built .ko files
         run: |
           set -eux
-          find . -name '*.ko' -ls
           mkdir -p artifacts
-          cp $(find . -name '*.ko') artifacts/ || true
+          find nb9-hook -name '*.ko' -not -path '*/download/*' -not -path '*/dist/*' -exec cp -v {} artifacts/ \;
           ls -lh artifacts/
-        if: always()
+          if [ ! -f artifacts/nb9.ko ] || [ ! -f artifacts/qx.ko ]; then
+            echo "Expected nb9.ko and qx.ko not found!"
+            exit 1
+          fi
 
       - name: Upload compiled modules
         uses: actions/upload-artifact@v4
         with:
           name: step1-ko-modules-${{ github.run_number }}
           path: artifacts/
-          if-no-files-found: warn
+          if-no-files-found: error
