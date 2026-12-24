@@ -72,10 +72,10 @@ jobs:
             fi
           }
 
-          # arm64-specific: sys_call_table (not exported in vanilla arm64)
+          # arm64: sys_call_table is not exported in vanilla arm64
           add_export kernel/arch/arm64/kernel/sys.c   sys_call_table
 
-          # core kernel symbols not exported in vanilla 4.19
+          # core kernel symbols stripped from this MTK vendor tree
           add_export kernel/mm/init-mm.c              init_mm
           add_export kernel/kernel/fork.c             tasklist_lock
           add_export kernel/kernel/sysctl.c           kptr_restrict
@@ -86,10 +86,12 @@ jobs:
           add_export kernel/kernel/module.c           last_unloaded_module
           add_export kernel/kernel/locking/qrwlock.c  queued_write_lock_slowpath
           add_export kernel/kernel/kallsyms.c         kallsyms_lookup_size_offset
+          add_export kernel/kernel/kallsyms.c         kallsyms_lookup_name
 
           echo "=== Sanity: verify exports present ==="
-          grep -R "EXPORT_SYMBOL.*(sys_call_table)" kernel/arch/arm64/kernel/sys.c || echo "MISSING sys_call_table"
-          grep -R "EXPORT_SYMBOL.*(init_mm)"        kernel/mm/init-mm.c        || echo "MISSING init_mm"
+          grep -R "EXPORT_SYMBOL.*(sys_call_table)"      kernel/arch/arm64/kernel/sys.c  || echo "MISSING sys_call_table"
+          grep -R "EXPORT_SYMBOL.*(init_mm)"             kernel/mm/init-mm.c             || echo "MISSING init_mm"
+          grep -R "EXPORT_SYMBOL.*(kallsyms_lookup_name)" kernel/kernel/kallsyms.c       || echo "MISSING kallsyms_lookup_name"
 
       - name: Configure kernel
         working-directory: kernel
